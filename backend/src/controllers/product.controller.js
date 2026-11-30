@@ -1,5 +1,20 @@
 import prisma from '../config/database.js'
 import { resolveOwnedEventId } from '../services/catalog-event.service.js'
+import { parsePdvFields, duplicateFieldMessage } from '../services/product-pdv.service.js'
+
+// Salva o produto e transforma "código repetido" em 409 com mensagem clara
+async function savePdvAware(reply, fn) {
+  try {
+    return await fn()
+  } catch (err) {
+    const msg = duplicateFieldMessage(err)
+    if (msg) {
+      reply.status(409).send({ error: msg })
+      return null
+    }
+    throw err
+  }
+}
 
 const eventSelect = { id: true, name: true, slug: true }
 
@@ -85,7 +100,10 @@ export class ProductController {
       return reply.status(err.statusCode || 500).send({ error: err.message })
     }
 
-    const product = await prisma.product.create({
+    const pdv = parsePdvFields(request.body)
+    if (pdv.error) return reply.status(400).send({ error: pdv.error })
+
+    const product = await savePdvAware(reply, () => prisma.product.create({
       data: {
         userId: request.user.id, categoryId, name, description, price, imageUrl,
         minOrder: minOrder || 1,
@@ -95,8 +113,10 @@ export class ProductController {
         maxInspirationImages: maxInspirationImages || 3,
         recipeId: recipeId || null,
         eventId: eventId ?? null,
+        ...pdv.data,
       },
-    })
+    }))
+    if (!product) return reply
 
     if (Array.isArray(additionalIds)) {
       try {
@@ -154,10 +174,14 @@ export class ProductController {
       return reply.status(err.statusCode || 500).send({ error: err.message })
     }
 
-    await prisma.product.update({
+    const pdv = parsePdvFields(request.body)
+    if (pdv.error) return reply.status(400).send({ error: pdv.error })
+
+    const saved = await savePdvAware(reply, () => prisma.product.update({
       where: { id: Number(id) },
-      data: { categoryId, name, description, price, imageUrl, active, minOrder, maxOrder, allowInspirationImages, inspirationInstruction, maxInspirationImages, recipeId: recipeId !== undefined ? (recipeId || null) : undefined, eventId },
-    })
+      data: { categoryId, name, description, price, imageUrl, active, minOrder, maxOrder, allowInspirationImages, inspirationInstruction, maxInspirationImages, recipeId: recipeId !== undefined ? (recipeId || null) : undefined, eventId, ...pdv.data },
+    }))
+    if (!saved) return reply
 
     if (Array.isArray(additionalIds)) {
       try {

@@ -286,7 +286,7 @@ export function CameraOverlay({ onClose, onDetect }) {
 
   // Só o quadro de leitura flutuando sobre o PDV (sem tela cheia)
   return (
-    <div role="dialog" aria-label="Ler código de barras" className="fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 animate-fadeIn">
+    <div role="dialog" aria-label="Ler código de barras" className="fixed z-[60] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 animate-fadeIn">
       <div ref={frameRef} className="relative w-72 h-44 md:w-[28rem] md:h-56 rounded-xl overflow-hidden bg-gray-900 shadow-2xl ring-1 ring-black/20">
         <video ref={videoRef} muted playsInline className={`absolute inset-0 w-full h-full object-cover ${mirror ? '-scale-x-100' : ''} ${showVideo ? '' : 'opacity-0'}`} />
 

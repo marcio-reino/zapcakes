@@ -5,16 +5,19 @@ import {
   FiCamera, FiMoreVertical, FiTrash2, FiMinus, FiPlus, FiCloud, FiCloudOff, FiRefreshCw,
   FiArrowUpCircle, FiArrowDownCircle, FiLock, FiUnlock, FiMoon, FiSun, FiLogOut, FiSearch,
 } from 'react-icons/fi'
-import { LuScanBarcode, LuScale } from 'react-icons/lu'
+import { LuScanBarcode, LuScale, LuPackagePlus } from 'react-icons/lu'
 import { useTheme } from '../../contexts/ThemeContext.jsx'
+import { useAuth } from '../../contexts/AuthContext.jsx'
+import api from '../../services/api.js'
 import logo from '../../assets/logo.svg'
-import { PRODUCTS, CATEGORIES, CATEGORY_COLORS, PAYMENT_METHODS, brl, kg, round2, parseScaleLabel } from './pdvMock.js'
+import { PAYMENT_METHODS, brl, kg, round2, parseScaleLabel, categoryColor } from './pdvUtils.js'
 import { PaymentModal, WeightModal, CashMoveModal, METHOD_ICONS } from './PdvModals.jsx'
 import { CameraOverlay } from './PdvCamera.jsx'
 import { OpenCashScreen, CloseCashScreen } from './PdvCashScreens.jsx'
+import { PdvProductForm } from './PdvProductForm.jsx'
 
-// Protótipo de layout do PDV, versão PC (dados de exemplo, sem backend).
-// Leitor de código como entrada principal, tabela de itens, painel de total e atalhos de teclado.
+// PDV (versão PC). Os produtos vêm do cadastro de Produtos do painel (ativos e com "Mostrar no PDV").
+// Caixa e vendas ainda são de demonstração: passam a ser gravados na Fase 4.
 
 let keySeq = 0
 const newKey = () => ++keySeq
@@ -27,24 +30,57 @@ function itemFrom(product, qty, total) {
   }
 }
 
-const DEMO_CART = [
-  itemFrom(PRODUCTS[0], 0.512),
-  itemFrom(PRODUCTS[1], 6),
-  itemFrom(PRODUCTS[11], 2),
-  itemFrom(PRODUCTS[8], 1),
-]
+// Catálogo do PDV: produtos + categorias. Guarda uma cópia no aparelho para abrir rápido
+// (e já prepara o funcionamento sem internet da Fase 5).
+function usePdvCatalog(userId) {
+  const cacheKey = `pdv.catalog.${userId}`
+  const [catalog, setCatalog] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(cacheKey)) || null } catch { return null }
+  })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
 
-export default function PdvPreview() {
+  const reload = useCallback(async () => {
+    try {
+      const { data } = await api.get('/pdv/catalog')
+      setCatalog(data)
+      setError(false)
+      try { localStorage.setItem(cacheKey, JSON.stringify(data)) } catch { /* sem armazenamento */ }
+      return data
+    } catch {
+      setError(true)
+      return null
+    } finally {
+      setLoading(false)
+    }
+  }, [cacheKey])
+
+  useEffect(() => { reload() }, [reload])
+
+  return {
+    products: catalog?.products || [],
+    categories: catalog?.categories || [],
+    hasData: !!catalog,
+    loading,
+    error,
+    reload,
+  }
+}
+
+export default function Pdv() {
   const { dark, toggleTheme } = useTheme()
+  const { user } = useAuth()
+  const { products, categories, hasData, loading, error, reload } = usePdvCatalog(user?.id)
   const [screen, setScreen] = useState('sale') // open | sale | close
   const [online, setOnline] = useState(true)
-  const [pending, setPending] = useState(3)
-  const [cart, setCart] = useState(DEMO_CART)
-  const [lastKey, setLastKey] = useState(DEMO_CART[DEMO_CART.length - 1].key)
+  const [pending, setPending] = useState(0)
+  const [cart, setCart] = useState([])
+  const [lastKey, setLastKey] = useState(null)
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState('Todos')
+  const [category, setCategory] = useState('all')
   const [menuOpen, setMenuOpen] = useState(false)
-  const [modal, setModal] = useState(null) // { type: 'payment' | 'weight' | 'cash' | 'camera', ... }
+  const [modal, setModal] = useState(null) // { type: 'payment' | 'weight' | 'cash' | 'camera' | 'product', ... }
+  const [notFound, setNotFound] = useState('') // código bipado que não está cadastrado
   const [now, setNow] = useState(new Date())
   const scanRef = useRef(null)
 
@@ -52,6 +88,13 @@ export default function PdvPreview() {
     const t = setInterval(() => setNow(new Date()), 30000)
     return () => clearInterval(t)
   }, [])
+
+  // Categorias que têm produto no PDV, na ordem do cadastro (a cor segue essa ordem)
+  const gridCategories = useMemo(
+    () => categories.filter((c) => products.some((p) => p.categoryId === c.id)),
+    [categories, products],
+  )
+  const colorOf = useCallback((p) => categoryColor(gridCategories.findIndex((c) => c.id === p.categoryId)), [gridCategories])
 
   const subtotal = round2(cart.reduce((s, i) => s + i.total, 0))
   const volumes = cart.reduce((s, i) => s + (i.soldBy === 'KG' ? 1 : i.qty), 0)
@@ -62,8 +105,8 @@ export default function PdvPreview() {
   const addItem = useCallback((product, qty = 1, total) => {
     setCart((prev) => {
       // Mesmo produto por unidade soma na mesma linha
-      if (product.soldBy === 'UN' && total === undefined) {
-        const existing = prev.find((i) => i.productId === product.id && i.soldBy === 'UN')
+      if (product.soldBy !== 'KG' && total === undefined) {
+        const existing = prev.find((i) => i.productId === product.id && i.soldBy !== 'KG')
         if (existing) {
           setLastKey(existing.key)
           return prev.map((i) => (i.key === existing.key ? { ...i, qty: i.qty + qty, total: round2(i.price * (i.qty + qty)) } : i))
@@ -77,6 +120,7 @@ export default function PdvPreview() {
 
   const pickProduct = useCallback((product) => {
     setQuery('')
+    setNotFound('')
     if (product.soldBy === 'KG') setModal({ type: 'weight', product })
     else { addItem(product); focusScan() }
   }, [addItem, focusScan])
@@ -90,16 +134,38 @@ export default function PdvPreview() {
     const mult = text.match(/^(\d+)\s*[*xX]\s*(.+)$/)
     if (mult) { qty = Number(mult[1]); code = mult[2].trim() }
 
-    const byBarcode = PRODUCTS.find((p) => p.barcode === code)
-    if (byBarcode) { addItem(byBarcode, qty); setQuery(''); return }
+    const byBarcode = products.find((p) => p.barcode && p.barcode === code)
+    if (byBarcode) {
+      setNotFound('')
+      if (byBarcode.soldBy === 'KG') { setQuery(''); setModal({ type: 'weight', product: byBarcode }); return }
+      addItem(byBarcode, qty); setQuery(''); return
+    }
 
-    const label = parseScaleLabel(code)
-    if (label) { addItem(label.product, label.weight, label.total); setQuery(''); return }
+    const label = parseScaleLabel(code, products)
+    if (label) { setNotFound(''); addItem(label.product, label.weight, label.total); setQuery(''); return }
 
-    const byName = PRODUCTS.filter((p) => p.name.toLowerCase().includes(code.toLowerCase()))
+    const byName = products.filter((p) => p.name.toLowerCase().includes(code.toLowerCase()))
     if (byName.length === 1) { pickProduct(byName[0]); return }
-    toast.error(byName.length ? 'Mais de um produto encontrado. Escolha na lista.' : 'Produto não encontrado')
-  }, [addItem, pickProduct])
+    if (byName.length > 1) { toast.error('Mais de um produto encontrado. Escolha na lista.'); return }
+
+    // Código (só números/letras sem espaço) que não está no cadastro: oferece cadastrar
+    if (/^[0-9A-Za-z.\-]{3,50}$/.test(code)) setNotFound(code)
+    else toast.error('Produto não encontrado')
+  }, [products, addItem, pickProduct])
+
+  // Depois de cadastrar pelo PDV: recarrega o catálogo e, se veio de um código não encontrado, já lança o item
+  async function handleProductSaved(product, fromNotFound) {
+    setModal(null)
+    setNotFound('')
+    setQuery('')
+    await reload()
+    if (fromNotFound && product.active !== false) {
+      if (product.soldBy === 'KG') setModal({ type: 'weight', product })
+      else { addItem(product); focusScan() }
+    } else {
+      focusScan()
+    }
+  }
 
   function changeQty(key, delta) {
     setCart((prev) => prev.flatMap((i) => {
@@ -136,12 +202,12 @@ export default function PdvPreview() {
     if (screen !== 'sale' || modal) return
     function onKey(e) {
       if (e.key === 'F2') { e.preventDefault(); scanRef.current?.focus() }
-      else if (e.key === 'F4') { e.preventDefault(); setModal({ type: 'weight', product: PRODUCTS[0] }) }
+      else if (e.key === 'F4') { e.preventDefault(); setModal({ type: 'product', barcode: notFound, fromNotFound: !!notFound }) }
       else if (e.key === 'F7') { e.preventDefault(); setModal({ type: 'camera' }) }
       else if (e.key === 'F8') { e.preventDefault(); setModal({ type: 'cash', initialType: 'SANGRIA' }) }
       else if (e.key === 'F9') { e.preventDefault(); if (lastItem) removeItem(lastItem.key) }
       else if (e.key === 'F10') { e.preventDefault(); openPayment() }
-      else if (e.key === 'Escape') { setQuery('') }
+      else if (e.key === 'Escape') { setQuery(''); setNotFound('') }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -150,8 +216,8 @@ export default function PdvPreview() {
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (q.length < 2 || /^\d+$/.test(q) || /^\d+\s*[*xX]/.test(q)) return []
-    return PRODUCTS.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 8)
-  }, [query])
+    return products.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 8)
+  }, [query, products])
 
   // Item marcado na lista de sugestões (setas ↑ ↓ + Enter)
   const [activeIdx, setActiveIdx] = useState(0)
@@ -171,13 +237,13 @@ export default function PdvPreview() {
     }
   }
 
-  const gridProducts = category === 'Todos' ? PRODUCTS : PRODUCTS.filter((p) => p.category === category)
+  const gridProducts = category === 'all' ? products : products.filter((p) => p.categoryId === category)
 
   return (
     <div className="h-screen min-w-[1024px] flex flex-col bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 overflow-hidden">
-      {/* Aviso do protótipo */}
+      {/* Fase 1: produtos reais, caixa e vendas ainda de demonstração */}
       <div className="shrink-0 bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 text-xs px-4 py-1.5 text-center">
-        Protótipo de layout (versão PC) · dados de exemplo · teste os códigos <b>7890000000017</b>, <b>3*2900000000025</b> e a etiqueta da balança <b>2000001008508</b>
+        Os produtos são os do seu cadastro. <b>Caixa e vendas ainda são de demonstração e não são gravados</b> (próximas fases).
       </div>
 
       {/* Cabeçalho */}
@@ -186,7 +252,7 @@ export default function PdvPreview() {
         <span className="text-xs font-bold tracking-wider bg-white/15 rounded px-2 py-0.5">PDV</span>
         <div className="flex flex-col leading-tight pl-4 border-l border-white/20">
           <span className="text-sm font-semibold">Caixa 01 · Balcão</span>
-          <span className="text-xs text-green-200 dark:text-gray-400">Operador: Ana · aberto às 06:02</span>
+          <span className="text-xs text-green-200 dark:text-gray-400">Operador: {user?.name || '—'}</span>
         </div>
         <div className="flex-1" />
         <SyncStatus online={online} pending={pending} onSync={() => { if (online && pending) { setPending(0); toast.success('Vendas sincronizadas') } }} />
@@ -205,7 +271,10 @@ export default function PdvPreview() {
                 <MenuItem icon={FiArrowDownCircle} label="Suprimento" onClick={() => { setMenuOpen(false); setModal({ type: 'cash', initialType: 'SUPRIMENTO' }) }} />
                 <MenuItem icon={FiLock} label="Fechar caixa" onClick={() => { setMenuOpen(false); setScreen('close') }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
-                <p className="px-4 pb-1 text-[11px] uppercase tracking-wide text-gray-400">Protótipo</p>
+                <MenuItem icon={LuPackagePlus} label="Cadastrar produto" hint="F4" onClick={() => { setMenuOpen(false); setModal({ type: 'product', barcode: '' }) }} />
+                <MenuItem icon={FiRefreshCw} label="Atualizar produtos" onClick={async () => { setMenuOpen(false); if (await reload()) toast.success('Produtos atualizados'); else toast.error('Sem conexão com o servidor') }} />
+                <hr className="my-2 border-gray-200 dark:border-gray-700" />
+                <p className="px-4 pb-1 text-[11px] uppercase tracking-wide text-gray-400">Demonstração</p>
                 <MenuItem icon={online ? FiCloudOff : FiCloud} label={online ? 'Simular sem internet' : 'Simular internet de volta'} onClick={() => { setMenuOpen(false); setOnline((v) => !v) }} />
                 <MenuItem icon={FiUnlock} label="Ver tela de abertura" onClick={() => { setMenuOpen(false); setScreen('open') }} />
                 <MenuItem icon={dark ? FiSun : FiMoon} label={dark ? 'Tema claro' : 'Tema escuro'} onClick={() => { setMenuOpen(false); toggleTheme() }} />
@@ -284,39 +353,58 @@ export default function PdvPreview() {
                   <span className="text-sm font-medium">Câmera</span>
                 </button>
               </form>
-              <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                Dica: <b>3*código</b> lança 3 unidades. Na busca por nome, use <b>↑ ↓</b> para escolher e <b>Enter</b> para lançar. A etiqueta da balança é reconhecida sozinha.
-              </p>
+              {notFound ? (
+                <div role="alert" className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-100 px-4 py-2.5">
+                  <span className="text-sm">Código <b className="tabular-nums">{notFound}</b> não está cadastrado.</span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    <button type="button" onClick={() => setModal({ type: 'product', barcode: notFound, fromNotFound: true })} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-semibold">
+                      <LuPackagePlus size={16} /> Cadastrar este produto <kbd className="text-xs opacity-75">F4</kbd>
+                    </button>
+                    <button type="button" onClick={() => { setNotFound(''); setQuery(''); focusScan() }} className="px-2 py-1.5 text-sm hover:underline">Ignorar</button>
+                  </span>
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                  Dica: <b>3*código</b> lança 3 unidades. Na busca por nome, use <b>↑ ↓</b> para escolher e <b>Enter</b> para lançar. A etiqueta da balança é reconhecida sozinha.
+                </p>
+              )}
             </div>
 
             {/* Itens da venda */}
             <CartTable cart={cart} lastKey={lastKey} onQty={changeQty} onRemove={removeItem}
-              onWeight={(i) => setModal({ type: 'weight', product: PRODUCTS.find((p) => p.id === i.productId), itemKey: i.key })} />
+              onWeight={(i) => setModal({ type: 'weight', product: { id: i.productId, name: i.name, price: i.price, soldBy: 'KG' }, itemKey: i.key })} />
 
             {/* Produtos sem código (pão, café, salgados) */}
             <div className="shrink-0 mx-5 mb-3 rounded-2xl bg-white dark:bg-gray-800 shadow-sm">
               <div className="flex gap-1.5 px-3 pt-3 overflow-x-auto">
-                {CATEGORIES.map((c) => (
+                {[{ id: 'all', name: 'Todos' }, ...gridCategories].map((c) => (
                   <button
-                    key={c}
-                    onClick={() => setCategory(c)}
+                    key={c.id}
+                    onClick={() => setCategory(c.id)}
                     className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium ${
-                      category === c ? 'bg-green-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+                      category === c.id ? 'bg-green-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
                     }`}
                   >
-                    {c}
+                    {c.name}
                   </button>
                 ))}
               </div>
               <div className="grid grid-cols-5 xl:grid-cols-6 gap-2 p-3 max-h-[188px] [@media(max-height:820px)]:max-h-[126px] overflow-y-auto">
-                {gridProducts.map((p) => <ProductButton key={p.id} product={p} onClick={() => pickProduct(p)} />)}
+                {gridProducts.map((p) => <ProductButton key={p.id} product={p} color={colorOf(p)} onClick={() => pickProduct(p)} />)}
+                {gridProducts.length === 0 && (
+                  <div className="col-span-full py-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                    {loading && !hasData ? 'Carregando produtos…' : error && !hasData ? 'Não foi possível carregar os produtos.' : (
+                      <>Nenhum produto no PDV. <button type="button" onClick={() => setModal({ type: 'product', barcode: '' })} className="font-semibold text-green-700 dark:text-green-400 underline">Cadastre um produto</button> ou ligue “Mostrar no PDV” em Produtos, no painel.</>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Atalhos */}
             <div className="shrink-0 flex flex-wrap gap-x-6 gap-y-1 px-5 py-2.5 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-400">
               <Shortcut k="F2" label="Buscar" />
-              <Shortcut k="F4" label="Peso manual" />
+              <Shortcut k="F4" label="Cadastrar produto" />
               <Shortcut k="F7" label="Câmera" />
               <Shortcut k="F8" label="Sangria" />
               <Shortcut k="F9" label="Remover último item" />
@@ -413,6 +501,14 @@ export default function PdvPreview() {
           onConfirm={({ type, amount }) => { closeModal(); toast.success(`${type === 'SANGRIA' ? 'Sangria' : 'Suprimento'} de ${brl(amount)} registrado`) }}
         />
       )}
+      {modal?.type === 'product' && (
+        <PdvProductForm
+          categories={categories}
+          initialBarcode={modal.barcode || ''}
+          onClose={closeModal}
+          onSaved={(product) => handleProductSaved(product, !!modal.fromNotFound)}
+        />
+      )}
       {modal?.type === 'camera' && (
         <CameraOverlay
           onClose={closeModal}
@@ -469,11 +565,11 @@ function Shortcut({ k, label }) {
   )
 }
 
-function ProductButton({ product, onClick }) {
+function ProductButton({ product, color, onClick }) {
   return (
     <button
       onClick={onClick}
-      className={`text-left rounded-lg border border-gray-200 dark:border-gray-700 border-l-4 ${CATEGORY_COLORS[product.category] || ''} px-3 py-2 hover:bg-green-50 dark:hover:bg-gray-700 hover:border-green-400`}
+      className={`text-left rounded-lg border border-gray-200 dark:border-gray-700 border-l-4 ${color} px-3 py-2 hover:bg-green-50 dark:hover:bg-gray-700 hover:border-green-400`}
     >
       <span className="block text-sm font-medium leading-tight truncate">{product.name}</span>
       <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 mt-0.5">

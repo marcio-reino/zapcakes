@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { FiX, FiCheckCircle, FiDelete, FiTrash2, FiArrowDownCircle, FiArrowUpCircle, FiCloudOff, FiCloud } from 'react-icons/fi'
 import { LuBanknote, LuCreditCard, LuWallet, LuScale } from 'react-icons/lu'
 import { MdPix } from 'react-icons/md'
-import { PAYMENT_METHODS, brl, kg, round2 } from './pdvMock.js'
+import { PAYMENT_METHODS, brl, kg, round2 } from './pdvUtils.js'
 
 export const METHOD_ICONS = { CASH: LuBanknote, PIX: MdPix, DEBIT: LuCreditCard, CREDIT: LuWallet }
 

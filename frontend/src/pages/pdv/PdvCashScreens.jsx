@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { FiUnlock, FiLock, FiArrowLeft, FiCloudOff, FiAlertTriangle, FiCheckCircle, FiArrowUpCircle, FiArrowDownCircle } from 'react-icons/fi'
 import { Numpad, useDigitEntry, METHOD_ICONS } from './PdvModals.jsx'
-import { PAYMENT_METHODS, CASH_SESSION, brl, round2 } from './pdvMock.js'
+import { PAYMENT_METHODS, brl, round2 } from './pdvUtils.js'
+import { CASH_SESSION } from './pdvMock.js'
 
 // ---------------------------------------------------------------------------
 // Abertura de caixa

@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react'
 import api from '../../services/api.js'
 import toast from 'react-hot-toast'
-import { FiPlus, FiEdit2, FiTrash2, FiSearch, FiFileText, FiImage, FiPaperclip, FiBookOpen, FiPackage } from 'react-icons/fi'
+import { FiPlus, FiEdit2, FiTrash2, FiSearch, FiFileText, FiImage, FiPaperclip, FiBookOpen, FiPackage, FiCamera } from 'react-icons/fi'
+import { LuScanBarcode } from 'react-icons/lu'
 import Modal from '../../components/Modal.jsx'
 import ConfirmModal from '../../components/ConfirmModal.jsx'
 import ImageUpload from '../../components/ImageUpload.jsx'
 import AdditionalsModal from '../../components/AdditionalsModal.jsx'
 import EventBadge from '../../components/EventBadge.jsx'
+import { CameraOverlay } from '../pdv/PdvCamera.jsx'
 
 const BRL = (value) => Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtCode = (id) => String(id).padStart(5, '0')
@@ -37,6 +39,45 @@ function calcRecipeCost(recipe) {
   return materialCost
 }
 
+const EMPTY_FORM = {
+  name: '', description: '', price: '', categoryId: '', image: null, minOrder: 1, maxOrder: 500,
+  allowInspirationImages: false, inspirationInstruction: '', maxInspirationImages: 3, recipeId: '', eventId: '',
+  // PDV
+  pdvVisible: true, soldBy: 'UNIT', barcode: '', scaleCode: '', costPrice: '', stock: '',
+  // Fiscal (para a emissão de cupom no futuro)
+  ncm: '', cest: '', cfop: '', fiscalOrigin: '', taxSituation: '', commercialUnit: '',
+}
+
+const FISCAL_ORIGINS = [
+  [0, '0 - Nacional'],
+  [1, '1 - Estrangeira (importação direta)'],
+  [2, '2 - Estrangeira (mercado interno)'],
+  [3, '3 - Nacional, importado 40% a 70%'],
+  [4, '4 - Nacional, processo produtivo básico'],
+  [5, '5 - Nacional, importado até 40%'],
+  [6, '6 - Estrangeira sem similar (importação direta)'],
+  [7, '7 - Estrangeira sem similar (mercado interno)'],
+  [8, '8 - Nacional, importado acima de 70%'],
+]
+
+function PdvSwitch({ checked, onChange, label }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      title={label}
+      onClick={onChange}
+      className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${checked ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`}
+    >
+      <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${checked ? 'translate-x-5' : ''}`} />
+    </button>
+  )
+}
+
+const decimalText = (v) => (v === null || v === undefined ? '' : String(Number(v)).replace('.', ','))
+
 export default function AdminProducts() {
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
@@ -47,7 +88,7 @@ export default function AdminProducts() {
   const [addonSearch, setAddonSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
-  const [form, setForm] = useState({ name: '', description: '', price: '', categoryId: '', image: null, minOrder: 1, maxOrder: 500, allowInspirationImages: false, inspirationInstruction: '', maxInspirationImages: 3, recipeId: '', eventId: '' })
+  const [form, setForm] = useState(EMPTY_FORM)
   const [editingId, setEditingId] = useState(null)
   const [formTab, setFormTab] = useState('descricao')
   const [saving, setSaving] = useState(false)
@@ -56,6 +97,7 @@ export default function AdminProducts() {
   const [filterCategory, setFilterCategory] = useState('')
   const [events, setEvents] = useState([])
   const [filterEvent, setFilterEvent] = useState('')
+  const [scanning, setScanning] = useState(false)
 
   useEffect(() => {
     loadData()
@@ -98,7 +140,7 @@ export default function AdminProducts() {
 
   function openNew() {
     setEditingId(null)
-    setForm({ name: '', description: '', price: '', categoryId: '', image: null, minOrder: 1, maxOrder: 500, allowInspirationImages: false, inspirationInstruction: '', maxInspirationImages: 3, recipeId: '', eventId: '' })
+    setForm(EMPTY_FORM)
     setSelectedAdditionals([])
     setFormTab('descricao')
     setShowModal(true)
@@ -118,6 +160,20 @@ export default function AdminProducts() {
       maxInspirationImages: product.maxInspirationImages || 3,
       recipeId: product.recipeId ? String(product.recipeId) : '',
       eventId: product.eventId ? String(product.eventId) : '',
+      pdvVisible: product.pdvVisible !== false,
+      soldBy: product.soldBy || 'UNIT',
+      barcode: product.barcode || '',
+      scaleCode: product.scaleCode || '',
+      costPrice: product.costPrice !== null && product.costPrice !== undefined
+        ? Number(product.costPrice).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : '',
+      stock: decimalText(product.stock),
+      ncm: product.ncm || '',
+      cest: product.cest || '',
+      cfop: product.cfop || '',
+      fiscalOrigin: product.fiscalOrigin ?? '',
+      taxSituation: product.taxSituation || '',
+      commercialUnit: product.commercialUnit || '',
     })
     setSelectedAdditionals(Array.isArray(product.additionals) ? product.additionals.map((a) => a.id) : [])
     setEditingId(product.id)
@@ -126,7 +182,7 @@ export default function AdminProducts() {
 
   function closeModal() {
     setEditingId(null)
-    setForm({ name: '', description: '', price: '', categoryId: '', image: null, minOrder: 1, maxOrder: 500, allowInspirationImages: false, inspirationInstruction: '', maxInspirationImages: 3, recipeId: '', eventId: '' })
+    setForm(EMPTY_FORM)
     setSelectedAdditionals([])
     setAddonSearch('')
     setFormTab('descricao')
@@ -171,6 +227,18 @@ export default function AdminProducts() {
         recipeId: form.recipeId ? Number(form.recipeId) : null,
         eventId: form.eventId ? Number(form.eventId) : null,
         additionalIds: selectedAdditionals,
+        pdvVisible: form.pdvVisible,
+        soldBy: form.soldBy,
+        barcode: form.barcode.trim(),
+        scaleCode: form.soldBy === 'KG' ? form.scaleCode.trim() : '',
+        costPrice: form.costPrice ? parseBRL(form.costPrice) : '',
+        stock: String(form.stock).trim().replace(',', '.'),
+        ncm: form.ncm,
+        cest: form.cest,
+        cfop: form.cfop,
+        fiscalOrigin: form.fiscalOrigin,
+        taxSituation: form.taxSituation,
+        commercialUnit: form.commercialUnit,
       }
 
       if (editingId) {
@@ -181,7 +249,7 @@ export default function AdminProducts() {
         await api.post('/products', payload)
         toast.success('Produto criado!')
         // Mantém o catálogo escolhido para facilitar cadastrar vários itens da mesma data
-        setForm({ name: '', description: '', price: '', categoryId: '', image: null, minOrder: 1, maxOrder: 500, allowInspirationImages: false, inspirationInstruction: '', maxInspirationImages: 3, recipeId: '', eventId: form.eventId })
+        setForm({ ...EMPTY_FORM, eventId: form.eventId })
         setSelectedAdditionals([])
         setFormTab('descricao')
       }
@@ -190,6 +258,19 @@ export default function AdminProducts() {
       toast.error(err.response?.data?.error || 'Erro ao salvar produto')
     } finally {
       setSaving(false)
+    }
+  }
+
+  // Interruptor "Mostrar no PDV" direto na lista
+  async function togglePdv(product) {
+    const next = product.pdvVisible === false
+    setProducts((prev) => prev.map((p) => (p.id === product.id ? { ...p, pdvVisible: next } : p)))
+    try {
+      await api.put(`/products/${product.id}`, { pdvVisible: next })
+      toast.success(next ? 'Produto aparece no PDV' : 'Produto oculto no PDV')
+    } catch (err) {
+      setProducts((prev) => prev.map((p) => (p.id === product.id ? { ...p, pdvVisible: !next } : p)))
+      toast.error(err.response?.data?.error || 'Erro ao alterar o PDV')
     }
   }
 
@@ -278,11 +359,12 @@ export default function AdminProducts() {
         }
       >
         {/* Abas */}
-        <div className="flex border-b border-gray-200 dark:border-gray-600 mb-5 -mt-2">
+        <div className="flex border-b border-gray-200 dark:border-gray-600 mb-5 -mt-2 overflow-x-auto">
           {[
             { key: 'descricao', label: 'Descrição', icon: <FiFileText size={15} /> },
             { key: 'imagem', label: 'Imagem', icon: <FiImage size={15} /> },
             { key: 'anexos', label: 'Anexos', icon: <FiPaperclip size={15} /> },
+            { key: 'pdv', label: 'PDV', icon: <LuScanBarcode size={15} /> },
           ].map((tab) => (
             <button
               key={tab.key}
@@ -356,6 +438,104 @@ export default function AdminProducts() {
                 <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={inputClass} rows={3} placeholder="Descrição do produto" />
               </div>
             </>
+          )}
+
+          {/* Aba PDV */}
+          {formTab === 'pdv' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-medium text-gray-700 dark:text-gray-300">Mostrar no PDV</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Desligado, o produto continua na loja e no catálogo, mas não aparece no caixa</p>
+                </div>
+                <PdvSwitch checked={form.pdvVisible} onChange={() => setForm({ ...form, pdvVisible: !form.pdvVisible })} label="Mostrar no PDV" />
+              </div>
+
+              <div>
+                <label className={labelClass}>Vendido por</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[['UNIT', 'Unidade'], ['KG', 'Quilo (kg)']].map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setForm({ ...form, soldBy: value })}
+                      className={`py-2.5 rounded-lg border text-sm font-medium ${form.soldBy === value ? 'border-green-600 bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {form.soldBy === 'KG' && <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">O preço do produto passa a ser o preço do quilo</p>}
+              </div>
+
+              <div className={`grid gap-4 ${form.soldBy === 'KG' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                <div>
+                  <label className={labelClass}>Código de barras</label>
+                  <div className="flex gap-2">
+                    <input type="text" value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} className={inputClass} placeholder="Bipe ou digite (EAN)" maxLength={50} />
+                    <button type="button" onClick={() => setScanning(true)} title="Ler pela câmera" className="shrink-0 px-3 rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600">
+                      <FiCamera size={18} />
+                    </button>
+                  </div>
+                </div>
+                {form.soldBy === 'KG' && (
+                  <div>
+                    <label className={labelClass}>Código na balança</label>
+                    <input type="text" inputMode="numeric" value={form.scaleCode} onChange={(e) => setForm({ ...form, scaleCode: e.target.value.replace(/\D/g, '').slice(0, 6) })} className={inputClass} placeholder="Ex.: 1" />
+                    <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">O mesmo código cadastrado na balança que imprime a etiqueta</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className={labelClass}>Preço de custo</label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400 text-sm">R$</span>
+                    <input type="text" inputMode="numeric" value={form.costPrice} onChange={(e) => setForm({ ...form, costPrice: e.target.value ? formatBRL(e.target.value) : '' })} className={`${inputClass} pl-10`} placeholder="Opcional" />
+                  </div>
+                </div>
+                <div>
+                  <label className={labelClass}>Estoque {form.soldBy === 'KG' ? '(kg)' : ''}</label>
+                  <input type="text" inputMode="decimal" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value.replace(/[^\d,.-]/g, '') })} className={inputClass} placeholder="Vazio = não controla" />
+                </div>
+              </div>
+
+              <details className="rounded-lg border border-gray-200 dark:border-gray-700" open={!!(form.ncm || form.cfop || form.cest)}>
+                <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium text-gray-700 dark:text-gray-300">
+                  Dados fiscais <span className="font-normal text-gray-400">(opcional, para o cupom fiscal no futuro)</span>
+                </summary>
+                <div className="px-4 pb-4 grid grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelClass}>NCM</label>
+                    <input type="text" inputMode="numeric" value={form.ncm} onChange={(e) => setForm({ ...form, ncm: e.target.value.replace(/\D/g, '').slice(0, 8) })} className={inputClass} placeholder="8 dígitos" />
+                  </div>
+                  <div>
+                    <label className={labelClass}>CEST</label>
+                    <input type="text" inputMode="numeric" value={form.cest} onChange={(e) => setForm({ ...form, cest: e.target.value.replace(/\D/g, '').slice(0, 7) })} className={inputClass} placeholder="7 dígitos" />
+                  </div>
+                  <div>
+                    <label className={labelClass}>CFOP</label>
+                    <input type="text" inputMode="numeric" value={form.cfop} onChange={(e) => setForm({ ...form, cfop: e.target.value.replace(/\D/g, '').slice(0, 4) })} className={inputClass} placeholder="Ex.: 5102" />
+                  </div>
+                  <div>
+                    <label className={labelClass}>CST / CSOSN</label>
+                    <input type="text" inputMode="numeric" value={form.taxSituation} onChange={(e) => setForm({ ...form, taxSituation: e.target.value.replace(/\D/g, '').slice(0, 3) })} className={inputClass} placeholder="Ex.: 102" />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Origem</label>
+                    <select value={form.fiscalOrigin} onChange={(e) => setForm({ ...form, fiscalOrigin: e.target.value })} className={inputClass}>
+                      <option value="">Não informada</option>
+                      {FISCAL_ORIGINS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelClass}>Unidade comercial</label>
+                    <input type="text" value={form.commercialUnit} onChange={(e) => setForm({ ...form, commercialUnit: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) })} className={inputClass} placeholder={form.soldBy === 'KG' ? 'KG' : 'UN'} />
+                  </div>
+                </div>
+              </details>
+            </div>
           )}
 
           {/* Aba Imagem */}
@@ -490,6 +670,13 @@ export default function AdminProducts() {
         </form>
       </Modal>
 
+      {scanning && (
+        <CameraOverlay
+          onClose={() => setScanning(false)}
+          onDetect={(code) => { setScanning(false); setForm((f) => ({ ...f, barcode: code })); toast.success('Código lido') }}
+        />
+      )}
+
       <ConfirmModal
         isOpen={!!deleteId}
         onClose={() => setDeleteId(null)}
@@ -533,16 +720,22 @@ export default function AdminProducts() {
                     {p.active ? 'Ativo' : 'Inativo'}
                   </span>
                 </div>
-                <p className="text-lg font-semibold text-gray-900 dark:text-white mt-1">{Number(p.price).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
+                <p className="text-lg font-semibold text-gray-900 dark:text-white mt-1">{Number(p.price).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}{p.soldBy === 'KG' ? <span className="text-sm font-normal text-gray-500">/kg</span> : null}</p>
               </div>
             </div>
-            <div className="flex justify-end gap-2 mt-3">
+            <div className="flex items-center justify-between gap-2 mt-3">
+              <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+                <PdvSwitch checked={p.pdvVisible !== false} onChange={() => togglePdv(p)} label="Mostrar no PDV" />
+                PDV
+              </label>
+              <div className="flex gap-2">
               <button onClick={() => startEdit(p)} className="p-3 bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600 rounded-lg transition-colors">
                 <FiEdit2 size={20} />
               </button>
               <button onClick={() => setDeleteId(p.id)} className="p-3 bg-gray-100 text-gray-500 hover:bg-red-100 hover:text-red-600 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-red-900/30 dark:hover:text-red-400 rounded-lg transition-colors">
                 <FiTrash2 size={20} />
               </button>
+              </div>
             </div>
           </div>
         ))}
@@ -569,6 +762,7 @@ export default function AdminProducts() {
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Preço</th>
               <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Lucro</th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Status</th>
+              <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">PDV</th>
               <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Ações</th>
             </tr>
           </thead>
@@ -594,7 +788,7 @@ export default function AdminProducts() {
                   {p.event && <div><EventBadge name={p.event.name} /></div>}
                 </td>
                 <td className="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">{p.category?.name}</td>
-                <td className="px-6 py-4 text-sm text-gray-900 dark:text-white">{Number(p.price).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td>
+                <td className="px-6 py-4 text-sm text-gray-900 dark:text-white whitespace-nowrap">{Number(p.price).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}{p.soldBy === 'KG' ? <span className="text-gray-500">/kg</span> : null}</td>
                 <td className="px-6 py-4 text-sm text-right font-medium">
                   {(() => {
                     const cost = calcRecipeCost(p.recipe)
@@ -611,6 +805,9 @@ export default function AdminProducts() {
                   <span className={`px-2 py-1 text-xs rounded-full ${p.active ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300' : 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300'}`}>
                     {p.active ? 'Ativo' : 'Inativo'}
                   </span>
+                </td>
+                <td className="px-6 py-4 text-center">
+                  <PdvSwitch checked={p.pdvVisible !== false} onChange={() => togglePdv(p)} label="Mostrar no PDV" />
                 </td>
                 <td className="px-6 py-4">
                   <div className="flex justify-end gap-2">
