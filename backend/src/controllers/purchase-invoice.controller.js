@@ -319,7 +319,8 @@ export class PurchaseInvoiceController {
 
         const invoice = await tx.purchaseInvoice.create({
           data: {
-            userId, supplierId, accessKey: header.accessKey || null, model: header.model || null,
+            userId, supplierId, supplierName: header.supplier?.name ? String(header.supplier.name).slice(0, 191) : null,
+            accessKey: header.accessKey || null, model: header.model || null,
             series: header.series ? String(header.series).slice(0, 3) : null,
             number: header.number ? String(header.number).slice(0, 9) : null,
             issuedAt, entryDate, totalProducts: header.totalProducts || 0, totalInvoice: header.totalInvoice || 0,

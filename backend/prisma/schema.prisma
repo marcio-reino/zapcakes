@@ -396,6 +396,7 @@ model PurchaseInvoice {
   id            Int                   @id @default(autoincrement())
   userId        Int                   @map("user_id")
   supplierId    Int?                  @map("supplier_id")
+  supplierName  String?               @map("supplier_name")             // nome do fornecedor na nota (também sem CNPJ)
   accessKey     String?               @map("access_key") @db.VarChar(44) // chave de acesso (44 dígitos)
   model         String?               @db.VarChar(2) // 55 = NF-e, 65 = NFC-e
   series        String?               @db.VarChar(3)
