@@ -53,7 +53,7 @@ export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall }) 
                 >
                   <Icon size={18} className={active ? 'text-green-700 dark:text-green-400' : 'text-gray-500'} />
                   <span className="flex-1 whitespace-nowrap">{label}</span>
-                  {soon && <kbd className="text-xs text-gray-400 font-normal">{soon}</kbd>}
+                  {soon && <kbd className="ml-auto shrink-0 whitespace-nowrap text-xs text-gray-400 font-normal">{soon}</kbd>}
                 </button>
               )
             })}
