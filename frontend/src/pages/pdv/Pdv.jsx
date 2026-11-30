@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   FiCamera, FiMoreVertical, FiTrash2, FiMinus, FiPlus, FiCloud, FiCloudOff, FiRefreshCw,
-  FiArrowUpCircle, FiArrowDownCircle, FiLock, FiUnlock, FiMoon, FiSun, FiLogOut, FiSearch,
+  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiLock, FiUnlock, FiMoon, FiSun, FiLogOut, FiSearch,
 } from 'react-icons/fi'
 import { LuScanBarcode, LuScale, LuPackagePlus, LuFileInput } from 'react-icons/lu'
 import { useTheme } from '../../contexts/ThemeContext.jsx'
@@ -16,6 +16,7 @@ import { CameraOverlay } from './PdvCamera.jsx'
 import { OpenCashScreen, CloseCashScreen } from './PdvCashScreens.jsx'
 import { PdvProductForm } from './PdvProductForm.jsx'
 import { PdvInvoiceImport } from './PdvInvoiceImport.jsx'
+import { PayablesBadge, PayablesPanel, usePayablesSummary, usePayablesDailyAlert } from './PdvPayables.jsx'
 
 // PDV (versão PC). Os produtos vêm do cadastro de Produtos do painel (ativos e com "Mostrar no PDV").
 // Caixa e vendas ainda são de demonstração: passam a ser gravados na Fase 4.
@@ -72,6 +73,7 @@ export default function Pdv() {
   const { dark, toggleTheme } = useTheme()
   const { user } = useAuth()
   const { products, categories, hasData, loading, error, reload } = usePdvCatalog(user?.id)
+  const { summary: payables, reload: reloadPayables } = usePayablesSummary()
   const [screen, setScreen] = useState('sale') // open | sale | close
   const [online, setOnline] = useState(true)
   const [pending, setPending] = useState(0)
@@ -83,6 +85,8 @@ export default function Pdv() {
   const [modal, setModal] = useState(null) // { type: 'payment' | 'weight' | 'cash' | 'camera' | 'product', ... }
   const [notFound, setNotFound] = useState('') // código bipado que não está cadastrado
   const [now, setNow] = useState(new Date())
+  const openPayables = useCallback(() => setModal({ type: 'payables' }), [])
+  usePayablesDailyAlert(payables, user?.id, openPayables)
   const scanRef = useRef(null)
 
   useEffect(() => {
@@ -257,6 +261,7 @@ export default function Pdv() {
           <span className="text-xs text-green-200 dark:text-gray-400">Operador: {user?.name || '—'}</span>
         </div>
         <div className="flex-1" />
+        <PayablesBadge summary={payables} onClick={openPayables} />
         <SyncStatus online={online} pending={pending} onSync={() => { if (online && pending) { setPending(0); toast.success('Vendas sincronizadas') } }} />
         <span className="text-lg font-semibold tabular-nums">
           {now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
@@ -274,6 +279,7 @@ export default function Pdv() {
                 <MenuItem icon={FiLock} label="Fechar caixa" onClick={() => { setMenuOpen(false); setScreen('close') }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
                 <MenuItem icon={LuPackagePlus} label="Cadastrar produto" hint="F4" onClick={() => { setMenuOpen(false); setModal({ type: 'product', barcode: '' }) }} />
+                <MenuItem icon={FiDollarSign} label="Contas a pagar" onClick={() => { setMenuOpen(false); openPayables() }} />
                 <MenuItem icon={LuFileInput} label="Importar nota fiscal" hint="F6" onClick={() => { setMenuOpen(false); setModal({ type: 'invoice' }) }} />
                 <MenuItem icon={FiRefreshCw} label="Atualizar produtos" onClick={async () => { setMenuOpen(false); if (await reload()) toast.success('Produtos atualizados'); else toast.error('Sem conexão com o servidor') }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
@@ -514,7 +520,10 @@ export default function Pdv() {
         />
       )}
       {modal?.type === 'invoice' && (
-        <PdvInvoiceImport onClose={closeModal} onPosted={() => reload()} />
+        <PdvInvoiceImport onClose={closeModal} onPosted={() => { reload(); reloadPayables() }} />
+      )}
+      {modal?.type === 'payables' && (
+        <PayablesPanel onClose={closeModal} onChanged={reloadPayables} />
       )}
       {modal?.type === 'camera' && (
         <CameraOverlay
