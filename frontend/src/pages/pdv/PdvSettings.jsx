@@ -104,16 +104,6 @@ function CertificateSection() {
         <p className="mt-1 text-base md:text-sm text-gray-600 dark:text-gray-300">Certificado A1 da empresa (arquivo .pfx ou .p12, com senha).</p>
       </div>
 
-      <div className="rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 p-4 md:p-5">
-        <p className="font-semibold text-gray-900 dark:text-white mb-2">Por que cadastrar</p>
-        <ul className="space-y-1.5 text-base md:text-sm text-gray-700 dark:text-gray-200 list-disc pl-5">
-          <li>É obrigatório para <b>emitir o cupom fiscal (NFC-e)</b> nas vendas do caixa.</li>
-          <li>Permite <b>baixar as notas de entrada só pela chave</b>, direto da SEFAZ, sem precisar do XML.</li>
-          <li>Funciona como a <b>assinatura da empresa</b> nos documentos fiscais.</li>
-          <li>Vale por <b>1 ano</b>: o sistema avisa quando estiver perto de vencer.</li>
-        </ul>
-      </div>
-
       {cert === undefined && <p className="text-gray-500">Carregando…</p>}
 
       {cert && !replacing && <CertificateCard cert={cert} onReplace={() => setReplacing(true)} onRemove={remove} />}
