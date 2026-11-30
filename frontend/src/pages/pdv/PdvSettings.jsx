@@ -32,9 +32,9 @@ export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall }) 
   return (
     <div className="fixed inset-0 z-50 flex items-stretch md:items-center justify-center bg-black/50 animate-fadeIn">
       <div className="w-full h-[100dvh] md:h-[85vh] md:max-w-5xl md:mx-6 bg-white dark:bg-gray-900 md:rounded-2xl shadow-2xl overflow-hidden flex flex-col md:flex-row" role="dialog" aria-label="Configurações">
-        {/* Menu lateral (no celular vira uma faixa no topo) */}
-        <aside className="shrink-0 md:w-64 bg-green-700 dark:bg-gray-800 text-white flex md:flex-col">
-          <nav className="flex md:flex-col gap-1 p-2 md:p-4 overflow-x-auto md:overflow-visible flex-1" aria-label="Seções das configurações">
+        {/* Menu lateral no mesmo estilo do menu do PDV (no celular vira uma faixa no topo) */}
+        <aside className="shrink-0 md:w-60 bg-white dark:bg-gray-800 border-b md:border-b-0 md:border-r border-gray-200 dark:border-gray-700 flex md:flex-col">
+          <nav className="flex md:flex-col py-1 md:py-4 overflow-x-auto md:overflow-visible flex-1 text-base md:text-sm text-gray-800 dark:text-gray-100" aria-label="Seções das configurações">
             {SECTIONS.map(({ id, label, icon: Icon, soon }) => {
               const active = section === id
               return (
@@ -44,13 +44,13 @@ export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall }) 
                   onClick={() => !soon && setSection(id)}
                   disabled={soon}
                   aria-current={active ? 'page' : undefined}
-                  className={`shrink-0 flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-colors ${
-                    active ? 'bg-green-600 dark:bg-gray-700 text-white' : 'text-green-100 dark:text-gray-300 hover:bg-green-600/50 dark:hover:bg-gray-700/50'
-                  } disabled:opacity-60 disabled:cursor-not-allowed`}
+                  className={`shrink-0 w-auto md:w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-100 dark:hover:bg-gray-700 ${
+                    active ? 'bg-gray-100 dark:bg-gray-700 font-semibold' : ''
+                  } disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent`}
                 >
-                  <Icon size={20} />
-                  <span className="text-base md:text-sm whitespace-nowrap">{label}</span>
-                  {soon && <span className="ml-auto text-[10px] uppercase tracking-wide bg-white/15 rounded px-1.5 py-0.5">Em breve</span>}
+                  <Icon size={18} className={active ? 'text-green-700 dark:text-green-400' : 'text-gray-500'} />
+                  <span className="flex-1 whitespace-nowrap">{label}</span>
+                  {soon && <kbd className="text-xs text-gray-400 font-normal">em breve</kbd>}
                 </button>
               )
             })}
