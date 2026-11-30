@@ -118,7 +118,7 @@ export default function Pdv() {
     if (!document.querySelector('link[rel="manifest"]')) {
       const link = document.createElement('link')
       link.rel = 'manifest'
-      link.href = '/pdv.webmanifest'
+      link.href = '/pdv-manifest.json'
       document.head.appendChild(link)
     }
     if (import.meta.env.PROD && 'serviceWorker' in navigator) {

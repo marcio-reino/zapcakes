@@ -10,7 +10,7 @@ function pdvServiceWorker() {
     apply: 'build',
     generateBundle(_options, bundle) {
       const files = Object.keys(bundle).filter((f) => /\.(js|css|wasm|svg|png|jpe?g|webp|woff2?)$/.test(f) && !f.endsWith('pdv-sw.js'))
-      const extra = ['favicon.png', 'logo.svg', 'pdv.webmanifest', 'pdv-icon-192.png', 'pdv-icon-512.png']
+      const extra = ['favicon.png', 'logo.svg', 'pdv-manifest.json', 'pdv-icon-192.png', 'pdv-icon-512.png']
       const template = readFileSync(new URL('./src/pdv-sw.template.js', import.meta.url), 'utf8')
       const source = template
         .replace('__VERSION__', Date.now().toString(36))
