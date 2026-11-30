@@ -50,6 +50,7 @@ model User {
   pdvRegisters          PdvRegister[]
   cashSessions          CashSession[]
   sales                 Sale[]
+  certificate           DigitalCertificate?
 
   @@map("users")
 }
@@ -1060,4 +1061,25 @@ model SalePayment {
   sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
 
   @@map("sale_payments")
+}
+
+// Certificado digital A1 da padaria (NFC-e e notas de entrada na SEFAZ).
+// Arquivo .pfx e senha guardados criptografados (AES-256-GCM, chave CERT_ENCRYPTION_KEY do servidor).
+model DigitalCertificate {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @unique @map("user_id")
+  fileData     String   @map("file_data") @db.MediumText // .pfx criptografado
+  passwordData String   @map("password_data") @db.Text   // senha criptografada
+  subjectName  String   @map("subject_name") @db.VarChar(255)
+  document     String?  @db.VarChar(14)                  // CNPJ/CPF do certificado
+  issuerName   String?  @map("issuer_name") @db.VarChar(255)
+  serialNumber String?  @map("serial_number") @db.VarChar(64)
+  validFrom    DateTime @map("valid_from")
+  validTo      DateTime @map("valid_to")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("digital_certificates")
 }

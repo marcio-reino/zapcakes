@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   FiCamera, FiMoreVertical, FiTrash2, FiMinus, FiPlus, FiCloud, FiCloudOff, FiRefreshCw,
-  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiLock, FiMoon, FiSun, FiLogOut, FiSearch,
+  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiSettings, FiLock, FiMoon, FiSun, FiLogOut, FiSearch,
 } from 'react-icons/fi'
 import { LuScanBarcode, LuScale, LuPackagePlus, LuFileInput } from 'react-icons/lu'
 import { useTheme } from '../../contexts/ThemeContext.jsx'
@@ -21,6 +21,7 @@ import { SalesPanel } from './PdvSalesPanel.jsx'
 import { usePdvSync } from './pdvOffline.js'
 import { useInstallApp } from './pdvInstall.js'
 import { InstallHelpModal } from './PdvInstallHelp.jsx'
+import { SettingsModal } from './PdvSettings.jsx'
 
 // PDV (versão PC). Os produtos vêm do cadastro de Produtos do painel (ativos e com "Mostrar no PDV").
 // Caixa (abertura, sangria/suprimento, fechamento) e vendas são gravados no servidor.
@@ -434,6 +435,7 @@ export default function Pdv() {
                 <MenuItem icon={LuFileInput} label="Importar nota fiscal" hint="F6" onClick={() => { setMenuOpen(false); setModal({ type: 'invoice' }) }} />
                 {!app.installed && <MenuItem icon={FiDownload} label="Instalar app" onClick={installApp} />}
                 <MenuItem icon={FiRefreshCw} label="Atualizar produtos" onClick={async () => { setMenuOpen(false); if (await reload()) toast.success('Produtos atualizados'); else toast.error('Sem conexão com o servidor') }} />
+                <MenuItem icon={FiSettings} label="Configurações" onClick={() => { setMenuOpen(false); setModal({ type: 'settings' }) }} />
                 <MenuItem icon={dark ? FiSun : FiMoon} label={dark ? 'Tema claro' : 'Tema escuro'} onClick={() => { setMenuOpen(false); toggleTheme() }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
                 <Link to="/client" className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-100 dark:hover:bg-gray-700">
@@ -723,6 +725,10 @@ export default function Pdv() {
         <PdvInvoiceImport onClose={closeModal} onPosted={() => { reload(); reloadPayables() }} />
       )}
       {modal?.type === 'install' && <InstallHelpModal platform={app.platform} onClose={closeModal} />}
+      {modal?.type === 'settings' && (
+        <SettingsModal app={app} dark={dark} onToggleTheme={toggleTheme} onClose={closeModal}
+          onInstall={async () => { const r = await app.install(); if (r === null) setModal({ type: 'install' }); else if (r) toast.success('PDV instalado') }} />
+      )}
       {modal?.type === 'sales' && session && (
         <SalesPanel sessionId={session.id} queue={sync.queue} onDiscard={sync.discard} onClose={closeModal} />
       )}

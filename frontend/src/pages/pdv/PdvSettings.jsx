@@ -1,0 +1,291 @@
+import { useState, useEffect, useRef } from 'react'
+import toast from 'react-hot-toast'
+import {
+  FiX, FiShield, FiSmartphone, FiFileText, FiUpload, FiEye, FiEyeOff, FiCheckCircle, FiAlertTriangle, FiLock, FiTrash2, FiDownload, FiMoon, FiSun,
+} from 'react-icons/fi'
+import api from '../../services/api.js'
+
+// Central de configurações do PDV: menu lateral (mesmo estilo do painel) + conteúdo de cada seção.
+const SECTIONS = [
+  { id: 'certificate', label: 'Certificado digital', icon: FiShield },
+  { id: 'app', label: 'Aplicativo', icon: FiSmartphone },
+  { id: 'nfce', label: 'Cupom fiscal (NFC-e)', icon: FiFileText, soon: true },
+]
+
+const fmtDoc = (d) => {
+  const s = String(d || '')
+  if (s.length === 14) return s.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
+  if (s.length === 11) return s.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4')
+  return s
+}
+const dateBr = (d) => (d ? new Date(d).toLocaleDateString('pt-BR') : '')
+
+export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall }) {
+  const [section, setSection] = useState('certificate')
+
+  useEffect(() => {
+    function onKey(e) { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-stretch md:items-center justify-center bg-black/50 animate-fadeIn">
+      <div className="w-full h-[100dvh] md:h-[85vh] md:max-w-5xl md:mx-6 bg-white dark:bg-gray-900 md:rounded-2xl shadow-2xl overflow-hidden flex flex-col md:flex-row" role="dialog" aria-label="Configurações">
+        {/* Menu lateral (no celular vira uma faixa no topo) */}
+        <aside className="shrink-0 md:w-64 bg-green-700 dark:bg-gray-800 text-white flex md:flex-col">
+          <nav className="flex md:flex-col gap-1 p-2 md:p-4 overflow-x-auto md:overflow-visible flex-1" aria-label="Seções das configurações">
+            {SECTIONS.map(({ id, label, icon: Icon, soon }) => {
+              const active = section === id
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => !soon && setSection(id)}
+                  disabled={soon}
+                  aria-current={active ? 'page' : undefined}
+                  className={`shrink-0 flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-colors ${
+                    active ? 'bg-green-600 dark:bg-gray-700 text-white' : 'text-green-100 dark:text-gray-300 hover:bg-green-600/50 dark:hover:bg-gray-700/50'
+                  } disabled:opacity-60 disabled:cursor-not-allowed`}
+                >
+                  <Icon size={20} />
+                  <span className="text-base md:text-sm whitespace-nowrap">{label}</span>
+                  {soon && <span className="ml-auto text-[10px] uppercase tracking-wide bg-white/15 rounded px-1.5 py-0.5">Em breve</span>}
+                </button>
+              )
+            })}
+          </nav>
+        </aside>
+
+        {/* Conteúdo */}
+        <main className="flex-1 min-h-0 flex flex-col">
+          <header className="shrink-0 flex items-start justify-between gap-4 px-5 md:px-8 pt-5 md:pt-7 pb-3">
+            <h1 className="text-3xl md:text-4xl font-bold text-gray-900 dark:text-white">Configurações</h1>
+            <button onClick={onClose} className="p-2 -mr-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="Fechar configurações"><FiX size={26} /></button>
+          </header>
+          <div className="flex-1 min-h-0 overflow-y-auto px-5 md:px-8 pb-8">
+            {section === 'certificate' && <CertificateSection />}
+            {section === 'app' && <AppSection app={app} dark={dark} onToggleTheme={onToggleTheme} onInstall={onInstall} />}
+          </div>
+        </main>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Certificado digital
+// ---------------------------------------------------------------------------
+function CertificateSection() {
+  const [cert, setCert] = useState(undefined) // undefined = carregando, null = nenhum
+  const [replacing, setReplacing] = useState(false)
+
+  useEffect(() => {
+    api.get('/company/certificate')
+      .then(({ data }) => setCert(data.certificate))
+      .catch(() => { setCert(null); toast.error('Não foi possível carregar o certificado') })
+  }, [])
+
+  async function remove() {
+    if (!window.confirm('Remover o certificado digital? A emissão de cupom fiscal e a busca de notas na SEFAZ deixam de funcionar até cadastrar outro.')) return
+    try {
+      await api.delete('/company/certificate')
+      setCert(null)
+      toast.success('Certificado removido')
+    } catch {
+      toast.error('Não foi possível remover')
+    }
+  }
+
+  return (
+    <section className="space-y-6 max-w-2xl">
+      <div>
+        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Certificado digital</h2>
+        <p className="mt-1 text-base md:text-sm text-gray-600 dark:text-gray-300">Certificado A1 da empresa (arquivo .pfx ou .p12, com senha).</p>
+      </div>
+
+      <div className="rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 p-4 md:p-5">
+        <p className="font-semibold text-gray-900 dark:text-white mb-2">Por que cadastrar</p>
+        <ul className="space-y-1.5 text-base md:text-sm text-gray-700 dark:text-gray-200 list-disc pl-5">
+          <li>É obrigatório para <b>emitir o cupom fiscal (NFC-e)</b> nas vendas do caixa.</li>
+          <li>Permite <b>baixar as notas de entrada só pela chave</b>, direto da SEFAZ, sem precisar do XML.</li>
+          <li>Funciona como a <b>assinatura da empresa</b> nos documentos fiscais.</li>
+          <li>Vale por <b>1 ano</b>: o sistema avisa quando estiver perto de vencer.</li>
+        </ul>
+      </div>
+
+      {cert === undefined && <p className="text-gray-500">Carregando…</p>}
+
+      {cert && !replacing && <CertificateCard cert={cert} onReplace={() => setReplacing(true)} onRemove={remove} />}
+
+      {(cert === null || replacing) && (
+        <CertificateForm
+          replacing={!!cert}
+          onCancel={cert ? () => setReplacing(false) : null}
+          onSaved={(c) => { setCert(c); setReplacing(false) }}
+        />
+      )}
+
+      <p className="flex items-start gap-2 text-sm md:text-xs text-gray-500 dark:text-gray-400">
+        <FiLock className="mt-0.5 shrink-0" />
+        O arquivo e a senha ficam guardados criptografados no servidor e são usados só para os documentos fiscais da sua empresa. A senha não aparece de novo depois de salva.
+      </p>
+    </section>
+  )
+}
+
+function CertificateCard({ cert, onReplace, onRemove }) {
+  const tone = cert.status === 'EXPIRED'
+    ? { box: 'border-red-300 dark:border-red-800', chip: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300', icon: FiAlertTriangle, text: `Vencido em ${dateBr(cert.validTo)}` }
+    : cert.status === 'EXPIRING'
+      ? { box: 'border-amber-300 dark:border-amber-800', chip: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300', icon: FiAlertTriangle, text: `Vence em ${cert.days} ${cert.days === 1 ? 'dia' : 'dias'} (${dateBr(cert.validTo)})` }
+      : { box: 'border-gray-200 dark:border-gray-700', chip: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300', icon: FiCheckCircle, text: `Válido até ${dateBr(cert.validTo)}` }
+  const Icon = tone.icon
+  return (
+    <div className={`rounded-xl border-2 ${tone.box} p-4 md:p-5 space-y-3`}>
+      <div className="flex items-start gap-3">
+        <span className="shrink-0 w-11 h-11 rounded-xl bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400 flex items-center justify-center"><FiShield size={22} /></span>
+        <div className="min-w-0">
+          <p className="text-lg font-bold text-gray-900 dark:text-white break-words">{cert.subjectName}</p>
+          {cert.document && <p className="text-base md:text-sm text-gray-600 dark:text-gray-300 tabular-nums">{cert.document.length === 14 ? 'CNPJ' : 'CPF'} {fmtDoc(cert.document)}</p>}
+          {cert.issuerName && <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Emitido por {cert.issuerName}</p>}
+        </div>
+      </div>
+      <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold ${tone.chip}`}><Icon size={14} /> {tone.text}</span>
+      {cert.documentMismatch && (
+        <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300">
+          <FiAlertTriangle className="mt-0.5 shrink-0" /> O CNPJ do certificado é diferente do CNPJ cadastrado em Empresa. Confira se é o certificado certo.
+        </p>
+      )}
+      <div className="flex flex-col sm:flex-row gap-2 pt-1">
+        <button onClick={onReplace} className="flex items-center justify-center gap-2 px-4 py-3 md:py-2.5 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold">
+          <FiUpload size={18} /> Substituir certificado
+        </button>
+        <button onClick={onRemove} className="flex items-center justify-center gap-2 px-4 py-3 md:py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:text-red-600">
+          <FiTrash2 size={18} /> Remover
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function CertificateForm({ replacing, onCancel, onSaved }) {
+  const [file, setFile] = useState(null)
+  const [password, setPassword] = useState('')
+  const [show, setShow] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const fileRef = useRef(null)
+
+  function pick(f) {
+    if (!f) return
+    if (!/\.(pfx|p12)$/i.test(f.name)) { toast.error('Escolha o arquivo .pfx ou .p12 do certificado A1'); return }
+    if (f.size > 200 * 1024) { toast.error('Arquivo grande demais para um certificado A1'); return }
+    setFile(f)
+  }
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!file) return toast.error('Escolha o arquivo do certificado')
+    if (!password) return toast.error('Informe a senha do certificado')
+    setSaving(true)
+    try {
+      const base64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''))
+        reader.onerror = reject
+        reader.readAsDataURL(file)
+      })
+      const { data } = await api.put('/company/certificate', { file: base64, password, fileName: file.name })
+      setPassword('')
+      toast.success('Certificado cadastrado')
+      onSaved(data.certificate)
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Não foi possível cadastrar o certificado')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="rounded-xl border-2 border-gray-200 dark:border-gray-700 p-4 md:p-5 space-y-4">
+      <p className="text-lg font-bold text-gray-900 dark:text-white">{replacing ? 'Novo certificado' : 'Cadastrar certificado'}</p>
+
+      <div>
+        <span className="block text-base lg:text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Arquivo do certificado</span>
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files?.[0]) }}
+          className="w-full flex flex-col items-center justify-center gap-1 px-4 py-6 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-600 hover:border-green-600 text-gray-600 dark:text-gray-300"
+        >
+          <FiUpload size={24} />
+          {file ? <span className="font-semibold text-gray-900 dark:text-white break-all">{file.name}</span> : <span>Escolha ou arraste o arquivo <b>.pfx</b> ou <b>.p12</b></span>}
+        </button>
+        <input ref={fileRef} type="file" accept=".pfx,.p12,application/x-pkcs12" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+      </div>
+
+      <div>
+        <label htmlFor="cert-password" className="block text-base lg:text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Senha do certificado</label>
+        <div className="relative">
+          <input
+            id="cert-password"
+            type={show ? 'text' : 'password'}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="off"
+            className="w-full pl-4 pr-12 py-3 md:py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-base md:text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-green-600"
+            placeholder="Senha que veio com o certificado"
+          />
+          <button type="button" onClick={() => setShow((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-gray-500" aria-label={show ? 'Esconder senha' : 'Mostrar senha'}>
+            {show ? <FiEyeOff size={18} /> : <FiEye size={18} />}
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+        {onCancel && <button type="button" onClick={onCancel} className="px-4 py-3 md:py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 font-medium">Cancelar</button>}
+        <button type="submit" disabled={saving} className="px-6 py-3 md:py-2.5 rounded-lg bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">
+          {saving ? 'Conferindo o certificado…' : replacing ? 'Salvar novo certificado' : 'Cadastrar certificado'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Aplicativo (instalar e tema)
+// ---------------------------------------------------------------------------
+function AppSection({ app, dark, onToggleTheme, onInstall }) {
+  return (
+    <section className="space-y-6 max-w-2xl">
+      <div>
+        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Aplicativo</h2>
+        <p className="mt-1 text-base md:text-sm text-gray-600 dark:text-gray-300">Como o PDV aparece neste aparelho.</p>
+      </div>
+      <div className="rounded-xl border-2 border-gray-200 dark:border-gray-700 divide-y divide-gray-200 dark:divide-gray-700">
+        <div className="flex items-center justify-between gap-4 p-4 md:p-5">
+          <div>
+            <p className="font-semibold text-gray-900 dark:text-white">Instalar o PDV</p>
+            <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Abre direto no caixa, em tela cheia, e funciona sem internet.</p>
+          </div>
+          {app?.installed
+            ? <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-green-700 dark:text-green-400"><FiCheckCircle /> Instalado</span>
+            : <button onClick={onInstall} className="shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold"><FiDownload size={18} /> Instalar</button>}
+        </div>
+        <div className="flex items-center justify-between gap-4 p-4 md:p-5">
+          <div>
+            <p className="font-semibold text-gray-900 dark:text-white">Tema escuro</p>
+            <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Menos brilho no balcão à noite.</p>
+          </div>
+          <button type="button" role="switch" aria-checked={dark} aria-label="Tema escuro" onClick={onToggleTheme}
+            className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${dark ? 'bg-green-500' : 'bg-gray-300'}`}>
+            <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform flex items-center justify-center ${dark ? 'translate-x-5' : ''}`}>
+              {dark ? <FiMoon size={11} className="text-gray-700" /> : <FiSun size={11} className="text-amber-500" />}
+            </span>
+          </button>
+        </div>
+      </div>
+    </section>
+  )
+}
