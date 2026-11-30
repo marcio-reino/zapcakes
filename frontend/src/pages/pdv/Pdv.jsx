@@ -388,7 +388,7 @@ export default function Pdv() {
         <span className="text-xs font-bold tracking-wider bg-white/15 rounded px-2 py-0.5">PDV</span>
         <div className="hidden md:flex flex-col leading-tight pl-4 border-l border-white/20 min-w-0">
           <span className="text-sm font-semibold">{session?.register?.name || 'Caixa'}</span>
-          <span className="text-xs text-green-200 dark:text-gray-400">
+          <span className="text-xs text-green-200 dark:text-gray-400 truncate">
             Operador: {session?.operatorName || user?.name || '—'}
             {session && ` · aberto às ${new Date(session.openedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`}
           </span>
@@ -551,7 +551,7 @@ export default function Pdv() {
 
             {/* Produtos sem código (pão, café, salgados) */}
             <div className={`${mobileView === 'products' ? 'flex' : 'hidden'} md:flex flex-col flex-1 md:flex-none min-h-0 mx-3 md:mx-5 mb-3 rounded-2xl bg-white dark:bg-gray-800 shadow-sm`}>
-              <div className="shrink-0 flex gap-1.5 px-3 pt-3 overflow-x-auto">
+              <div className="shrink-0 flex gap-1.5 px-3 pt-3 overflow-x-auto [scrollbar-width:none]">
                 {[{ id: 'all', name: 'Todos' }, ...gridCategories].map((c) => (
                   <button
                     key={c.id}
@@ -564,7 +564,7 @@ export default function Pdv() {
                   </button>
                 ))}
               </div>
-              <div className="flex-1 md:flex-none content-start grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2 p-3 md:max-h-[188px] lg:[@media(max-height:820px)]:max-h-[126px] overflow-y-auto">
+              <div className="flex-1 md:flex-none content-start grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2 p-3 md:max-h-[40vh] lg:max-h-[188px] lg:[@media(max-height:820px)]:max-h-[126px] overflow-y-auto">
                 {gridProducts.map((p) => <ProductButton key={p.id} product={p} color={colorOf(p)} onClick={() => pickProduct(p)} />)}
                 {gridProducts.length === 0 && (
                   <div className="col-span-full py-4 text-center text-sm text-gray-500 dark:text-gray-400">
@@ -781,7 +781,7 @@ function ProductButton({ product, color, onClick }) {
       onClick={onClick}
       className={`text-left rounded-lg border border-gray-200 dark:border-gray-700 border-l-4 ${color} px-3 py-3 lg:py-2 min-h-[4rem] lg:min-h-0 hover:bg-green-50 dark:hover:bg-gray-700 hover:border-green-400 active:bg-green-100 dark:active:bg-gray-600`}
     >
-      <span className="block text-base lg:text-sm font-medium leading-tight line-clamp-2 lg:truncate">{product.name}</span>
+      <span className="text-base lg:text-sm font-medium leading-tight line-clamp-2 lg:block lg:truncate">{product.name}</span>
       <span className="flex items-center gap-1 text-sm lg:text-xs text-gray-500 dark:text-gray-400 mt-1 lg:mt-0.5">
         {brl(product.price)}{product.soldBy === 'KG' ? '/kg' : ''}
         {product.soldBy === 'KG' && <LuScale size={12} />}
