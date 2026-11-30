@@ -72,7 +72,10 @@ export function CloseCashScreen({ sessionId, pendingSales = 0, onSync, onBack, o
   const [saving, setSaving] = useState(false)
   const [closed, setClosed] = useState(null)
 
+  // Busca o resumo só depois que as vendas guardadas no aparelho foram enviadas (senão a conferência fica velha)
   useEffect(() => {
+    if (pendingSales > 0) return
+    setData(null)
     api.get(`/pdv/session/${sessionId}`)
       .then(({ data: d }) => {
         setData(d)
@@ -80,7 +83,7 @@ export function CloseCashScreen({ sessionId, pendingSales = 0, onSync, onBack, o
         setCounted({ CASH: '', PIX: moneyText(d.summary.expected.PIX), DEBIT: moneyText(d.summary.expected.DEBIT), CREDIT: moneyText(d.summary.expected.CREDIT) })
       })
       .catch(() => toast.error('Não foi possível carregar o caixa'))
-  }, [sessionId])
+  }, [sessionId, pendingSales])
 
   // O fechamento confere com o servidor: as vendas guardadas no aparelho precisam ser enviadas antes
   if (pendingSales > 0) {
