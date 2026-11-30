@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   FiCamera, FiMoreVertical, FiTrash2, FiMinus, FiPlus, FiCloud, FiCloudOff, FiRefreshCw,
-  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiLock, FiMoon, FiSun, FiLogOut, FiSearch,
+  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiLock, FiMoon, FiSun, FiLogOut, FiSearch,
 } from 'react-icons/fi'
 import { LuScanBarcode, LuScale, LuPackagePlus, LuFileInput } from 'react-icons/lu'
 import { useTheme } from '../../contexts/ThemeContext.jsx'
@@ -19,6 +19,8 @@ import { PdvInvoiceImport } from './PdvInvoiceImport.jsx'
 import { PayablesBadge, PayablesPanel, usePayablesSummary, usePayablesDailyAlert } from './PdvPayables.jsx'
 import { SalesPanel } from './PdvSalesPanel.jsx'
 import { usePdvSync } from './pdvOffline.js'
+import { useInstallApp } from './pdvInstall.js'
+import { InstallHelpModal } from './PdvInstallHelp.jsx'
 
 // PDV (versão PC). Os produtos vêm do cadastro de Produtos do painel (ativos e com "Mostrar no PDV").
 // Caixa (abertura, sangria/suprimento, fechamento) e vendas são gravados no servidor.
@@ -81,6 +83,15 @@ export default function Pdv() {
   const { user } = useAuth()
   const { products, categories, hasData, loading, error, reload } = usePdvCatalog(user?.id)
   const { summary: payables, reload: reloadPayables } = usePayablesSummary()
+  const app = useInstallApp()
+
+  // Instalar como app: janela do navegador (Chrome/Edge) ou passo a passo (iPhone e outros)
+  async function installApp() {
+    setMenuOpen(false)
+    const result = await app.install()
+    if (result === null) setModal({ type: 'install' })
+    else if (result) toast.success('PDV instalado. Procure o ícone “PDV” no aparelho.')
+  }
   const [session, setSession] = useState(undefined) // undefined = carregando, null = nenhum caixa aberto
   const [sessionError, setSessionError] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -421,6 +432,7 @@ export default function Pdv() {
                 <MenuItem icon={LuPackagePlus} label="Cadastrar produto" hint="F4" onClick={() => { setMenuOpen(false); setModal({ type: 'product', barcode: '' }) }} />
                 <MenuItem icon={FiDollarSign} label="Contas a pagar" onClick={() => { setMenuOpen(false); openPayables() }} />
                 <MenuItem icon={LuFileInput} label="Importar nota fiscal" hint="F6" onClick={() => { setMenuOpen(false); setModal({ type: 'invoice' }) }} />
+                {!app.installed && <MenuItem icon={FiDownload} label="Instalar app" onClick={installApp} />}
                 <MenuItem icon={FiRefreshCw} label="Atualizar produtos" onClick={async () => { setMenuOpen(false); if (await reload()) toast.success('Produtos atualizados'); else toast.error('Sem conexão com o servidor') }} />
                 <MenuItem icon={dark ? FiSun : FiMoon} label={dark ? 'Tema claro' : 'Tema escuro'} onClick={() => { setMenuOpen(false); toggleTheme() }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
@@ -710,6 +722,7 @@ export default function Pdv() {
       {modal?.type === 'invoice' && (
         <PdvInvoiceImport onClose={closeModal} onPosted={() => { reload(); reloadPayables() }} />
       )}
+      {modal?.type === 'install' && <InstallHelpModal platform={app.platform} onClose={closeModal} />}
       {modal?.type === 'sales' && session && (
         <SalesPanel sessionId={session.id} queue={sync.queue} onDiscard={sync.discard} onClose={closeModal} />
       )}
