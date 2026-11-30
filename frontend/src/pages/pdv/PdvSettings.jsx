@@ -6,11 +6,14 @@ import {
 import api from '../../services/api.js'
 
 // Central de configurações do PDV: menu lateral (mesmo estilo do painel) + conteúdo de cada seção.
+// `soon` = item visível mas desativado, com o aviso ao lado.
+// Certificado A1 desativado por enquanto (o download das notas usa o serviço por chave); o código continua pronto.
 const SECTIONS = [
-  { id: 'certificate', label: 'Certificado digital', icon: FiShield },
+  { id: 'certificate', label: 'Certificado digital', icon: FiShield, soon: 'desativado' },
   { id: 'app', label: 'Aplicativo', icon: FiSmartphone },
-  { id: 'nfce', label: 'Cupom fiscal (NFC-e)', icon: FiFileText, soon: true },
+  { id: 'nfce', label: 'Cupom fiscal (NFC-e)', icon: FiFileText, soon: 'em breve' },
 ]
+const FIRST_SECTION = SECTIONS.find((s) => !s.soon).id
 
 const fmtDoc = (d) => {
   const s = String(d || '')
@@ -21,7 +24,7 @@ const fmtDoc = (d) => {
 const dateBr = (d) => (d ? new Date(d).toLocaleDateString('pt-BR') : '')
 
 export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall }) {
-  const [section, setSection] = useState('certificate')
+  const [section, setSection] = useState(FIRST_SECTION)
 
   useEffect(() => {
     function onKey(e) { if (e.key === 'Escape') onClose() }
@@ -50,7 +53,7 @@ export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall }) 
                 >
                   <Icon size={18} className={active ? 'text-green-700 dark:text-green-400' : 'text-gray-500'} />
                   <span className="flex-1 whitespace-nowrap">{label}</span>
-                  {soon && <kbd className="text-xs text-gray-400 font-normal">em breve</kbd>}
+                  {soon && <kbd className="text-xs text-gray-400 font-normal">{soon}</kbd>}
                 </button>
               )
             })}
