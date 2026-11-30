@@ -85,7 +85,7 @@ export default function Pdv() {
   const [modal, setModal] = useState(null) // { type: 'payment' | 'weight' | 'cash' | 'camera' | 'product', ... }
   const [notFound, setNotFound] = useState('') // código bipado que não está cadastrado
   const [now, setNow] = useState(new Date())
-  const openPayables = useCallback(() => setModal({ type: 'payables' }), [])
+  const openPayables = useCallback(() => { toast.dismiss(); setModal({ type: 'payables' }) }, [])
   usePayablesDailyAlert(payables, user?.id, openPayables)
   const scanRef = useRef(null)
 
