@@ -18,6 +18,7 @@ export async function pdvRoutes(app) {
   app.get('/invoices/options', invoices.options)
   app.post('/invoices/key', invoices.readKey)
   app.post('/invoices/xml', invoices.readXml)
+  app.post('/invoices/download', invoices.download)
   app.post('/invoices', invoices.create)
 
   // Contas a pagar (parcelas das notas) e aviso de vencimento

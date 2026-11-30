@@ -3,6 +3,7 @@ import {
   parseAccessKey, parseNfeXml, suggestSaleTax, stockFromItem, dateOnly,
 } from '../services/purchase-invoice.service.js'
 import { isValidGtin, parsePdvFields } from '../services/product-pdv.service.js'
+import { getInvoiceDownloader } from '../services/fiscal/meudanfe.js'
 
 const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode })
 const fail = (reply, err) => {
@@ -81,6 +82,29 @@ async function matchItems(userId, supplierDocument, items) {
   })
 }
 
+// XML da nota → cabeçalho, itens com sugestão de destino e avisos (não grava nada)
+async function interpretXml(userId, xml, expectedKeyRaw) {
+  const parsed = parseNfeXml(xml)
+  if (parsed.error) throw httpError(400, parsed.error)
+  const nota = parsed.data
+  const expectedKey = expectedKeyRaw ? onlyDigits(expectedKeyRaw) : null
+  if (expectedKey && nota.accessKey && expectedKey !== nota.accessKey) {
+    throw httpError(400, 'Este XML é de outra nota: a chave não bate com a lida no código de barras')
+  }
+  const account = await prisma.account.findUnique({ where: { userId }, select: { document: true } })
+  const ownDocument = onlyDigits(account?.document)
+  const [duplicate, items] = await Promise.all([
+    findDuplicate(userId, nota.accessKey),
+    matchItems(userId, nota.supplier.document, nota.items),
+  ])
+  return {
+    ...nota,
+    items,
+    duplicate,
+    recipientMismatch: !!(ownDocument && nota.recipientDocument && ownDocument !== nota.recipientDocument),
+  }
+}
+
 export class PurchaseInvoiceController {
   // Leitura da chave (código de barras da DANFE): confere, decodifica e avisa se a nota já foi lançada
   async readKey(request, reply) {
@@ -91,31 +115,39 @@ export class PurchaseInvoiceController {
       findDuplicate(userId, parsed.key),
       prisma.supplier.findUnique({ where: { userId_document: { userId, document: parsed.document } }, select: { id: true, name: true, tradeName: true } }),
     ])
-    // Download automático da nota (SEFAZ com certificado A1 ou serviço pago) entra aqui quando for configurado
-    return { ...parsed, duplicate, supplier, canDownload: false }
+    // Download automático: só NF-e (modelo 55) e só se o serviço estiver configurado no servidor
+    const canDownload = !!getInvoiceDownloader() && parsed.model === '55'
+    return { ...parsed, duplicate, supplier, canDownload }
   }
 
   // Leitura do XML: devolve a nota interpretada e a sugestão de destino de cada item (não grava nada)
   async readXml(request, reply) {
-    const parsed = parseNfeXml(request.body?.xml)
-    if (parsed.error) return reply.status(400).send({ error: parsed.error })
-    const userId = request.user.id
-    const nota = parsed.data
-    const expectedKey = request.body?.key ? onlyDigits(request.body.key) : null
-    if (expectedKey && nota.accessKey && expectedKey !== nota.accessKey) {
-      return reply.status(400).send({ error: 'Este XML é de outra nota: a chave não bate com a lida no código de barras' })
+    try {
+      return await interpretXml(request.user.id, request.body?.xml, request.body?.key)
+    } catch (err) {
+      return fail(reply, err)
     }
-    const account = await prisma.account.findUnique({ where: { userId }, select: { document: true } })
-    const ownDocument = onlyDigits(account?.document)
-    const [duplicate, items] = await Promise.all([
-      findDuplicate(userId, nota.accessKey),
-      matchItems(userId, nota.supplier.document, nota.items),
-    ])
-    return {
-      ...nota,
-      items,
-      duplicate,
-      recipientMismatch: !!(ownDocument && nota.recipientDocument && ownDocument !== nota.recipientDocument),
+  }
+
+  // Baixa o XML da NF-e pela chave (serviço pago) e devolve igual à leitura do XML, junto com o próprio XML
+  async download(request, reply) {
+    const downloader = getInvoiceDownloader()
+    if (!downloader) return reply.status(503).send({ error: 'O download de notas pela chave não está ativado' })
+    const parsed = parseAccessKey(request.body?.key)
+    if (parsed.error) return reply.status(400).send({ error: parsed.error })
+    if (parsed.model !== '55') return reply.status(400).send({ error: 'Só dá para baixar NF-e (modelo 55). Use o XML ou lance à mão.' })
+    const userId = request.user.id
+    try {
+      // Nota já lançada: não gasta consulta
+      const duplicate = await findDuplicate(userId, parsed.key)
+      if (duplicate) throw httpError(409, `Esta nota já foi lançada em ${duplicate.entryDate.toLocaleDateString('pt-BR', { timeZone: 'UTC' })}`)
+      const { xml, charged } = await downloader.downloadNfeXml(parsed.key)
+      request.log.info({ userId, key: parsed.key, charged }, 'NF-e baixada pela chave')
+      const nota = await interpretXml(userId, xml, parsed.key)
+      return { ...nota, xml, downloadedFrom: downloader.name }
+    } catch (err) {
+      if (err.statusCode && err.code) request.log.warn({ userId, key: parsed.key, code: err.code }, 'Falha ao baixar NF-e pela chave')
+      return fail(reply, err)
     }
   }
 

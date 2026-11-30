@@ -111,6 +111,23 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
     }
   }
 
+  // Nota interpretada (do XML anexado ou baixado) → etapa dos itens
+  function applyNota(data, text) {
+    if (data.duplicate) {
+      toast.error(`Esta nota já foi lançada em ${new Date(data.duplicate.entryDate).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}`)
+      return
+    }
+    setXmlText(text)
+    setNota(data)
+    setMode('XML')
+    setItems(data.items.map((i) => itemState(i, options.categories)))
+    setTotalInvoice(toMoneyText(data.totalInvoice))
+    setInstallments(data.installments.map((p) => ({ number: p.number || '', dueDate: p.dueDate, amount: toMoneyText(p.amount) })))
+    setNoInstallments(false)
+    if (data.recipientMismatch) toast('Atenção: esta nota foi emitida para outro CNPJ/CPF', { icon: '⚠️' })
+    setStep(2)
+  }
+
   async function loadXml(file) {
     if (!file) return
     if (file.size > 5 * 1024 * 1024) return toast.error('Arquivo muito grande para um XML de nota')
@@ -118,24 +135,26 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
     try {
       const text = await file.text()
       const { data } = await api.post('/pdv/invoices/xml', { xml: text, key: keyInfo?.key })
-      if (data.duplicate) {
-        toast.error(`Esta nota já foi lançada em ${new Date(data.duplicate.entryDate).toLocaleDateString('pt-BR')}`)
-        return
-      }
-      setXmlText(text)
-      setNota(data)
-      setMode('XML')
-      setItems(data.items.map((i) => itemState(i, options.categories)))
-      setTotalInvoice(toMoneyText(data.totalInvoice))
-      setInstallments(data.installments.map((p) => ({ number: p.number || '', dueDate: p.dueDate, amount: toMoneyText(p.amount) })))
-      setNoInstallments(false)
-      if (data.recipientMismatch) toast('Atenção: esta nota foi emitida para outro CNPJ/CPF', { icon: '⚠️' })
-      setStep(2)
+      applyNota(data, text)
     } catch (err) {
       toast.error(err.response?.data?.error || 'Não foi possível ler o XML')
     } finally {
       setBusy(false)
       if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  async function downloadNota() {
+    if (!keyInfo?.canDownload || busy) return
+    setBusy('download')
+    try {
+      const { data } = await api.post('/pdv/invoices/download', { key: keyInfo.key }, { timeout: 60000 })
+      const { xml, ...nota } = data
+      applyNota(nota, xml)
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Não foi possível baixar a nota. Use o XML ou lance à mão.')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -316,9 +335,16 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
               <OptionCard
                 icon={FiDownloadCloud}
                 title="Baixar a nota"
-                text="Busca os itens automaticamente pela chave. Precisa do certificado digital A1 da padaria."
-                badge="Em breve"
-                disabled
+                text={!keyInfo
+                  ? 'Leia a chave da DANFE acima e a nota vem com itens, impostos e vencimentos.'
+                  : keyInfo.canDownload
+                    ? 'Busca a nota pela chave lida, com itens, impostos e vencimentos.'
+                    : keyInfo.model === '55'
+                      ? 'O download pela chave não está ativado. Use o XML ou lance à mão.'
+                      : 'Só dá para baixar NF-e. Para esta nota, use o XML ou lance à mão.'}
+                badge={keyInfo && !keyInfo.canDownload ? 'Indisponível' : null}
+                disabled={busy || !keyInfo?.canDownload || !!keyInfo?.duplicate}
+                onClick={downloadNota}
               />
               <OptionCard
                 icon={FiFileText}
@@ -336,7 +362,7 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
               />
             </section>
             <input ref={fileRef} type="file" accept=".xml,text/xml,application/xml" className="hidden" onChange={(e) => loadXml(e.target.files?.[0])} />
-            {busy && <p className="text-center text-sm text-gray-500">Lendo…</p>}
+            {busy && <p className="text-center text-sm text-gray-500">{busy === 'download' ? 'Baixando a nota… pode levar alguns segundos.' : 'Lendo…'}</p>}
           </div>
         ) : step === 2 ? (
           <div className="max-w-6xl mx-auto p-3 md:p-6 space-y-4">
