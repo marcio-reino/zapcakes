@@ -18,6 +18,7 @@ import { PdvProductForm } from './PdvProductForm.jsx'
 import { PdvInvoiceImport } from './PdvInvoiceImport.jsx'
 import { PayablesBadge, PayablesPanel, usePayablesSummary, usePayablesDailyAlert } from './PdvPayables.jsx'
 import { SalesPanel } from './PdvSalesPanel.jsx'
+import { usePdvSync } from './pdvOffline.js'
 
 // PDV (versão PC). Os produtos vêm do cadastro de Produtos do painel (ativos e com "Mostrar no PDV").
 // Caixa (abertura, sangria/suprimento, fechamento) e vendas são gravados no servidor.
@@ -86,15 +87,42 @@ export default function Pdv() {
   const [online, setOnline] = useState(() => navigator.onLine)
   const screen = session === undefined ? 'loading' : session === null ? 'open' : closing ? 'close' : 'sale'
 
+  const sessionKey = `pdv.session.${user?.id}`
   const loadSession = useCallback(async () => {
     try {
       const { data } = await api.get('/pdv/session/current')
       setSession(data.session)
       setSessionError(false)
+      try { localStorage.setItem(sessionKey, JSON.stringify(data.session)) } catch { /* sem armazenamento */ }
       return data.session
-    } catch {
+    } catch (err) {
+      // Sem internet: segue com o último caixa conhecido neste aparelho
+      if (!err.response) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(sessionKey))
+          if (cached) { setSession(cached); return cached }
+        } catch { /* nada guardado */ }
+      }
       setSessionError(true)
       return undefined
+    }
+  }, [sessionKey])
+
+  // Fila de vendas sem internet
+  const sync = usePdvSync(user?.id, (payload) => api.post('/pdv/sales', payload), (sent) => {
+    toast.success(`${sent} ${sent === 1 ? 'venda enviada' : 'vendas enviadas'} ao servidor`)
+  })
+
+  // App instalável e abrindo sem internet (só no PDV)
+  useEffect(() => {
+    if (!document.querySelector('link[rel="manifest"]')) {
+      const link = document.createElement('link')
+      link.rel = 'manifest'
+      link.href = '/pdv.webmanifest'
+      document.head.appendChild(link)
+    }
+    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/pdv-sw.js', { scope: '/pdv' }).catch(() => {})
     }
   }, [])
   useEffect(() => { loadSession() }, [loadSession])
@@ -219,22 +247,33 @@ export default function Pdv() {
 
   // Grava a venda no servidor (chamado pela janela de pagamento)
   async function submitSale({ payments, discount, customerDocument }) {
+    const payload = {
+      clientId: modal.clientId,
+      sessionId: session.id,
+      soldAt: new Date().toISOString(),
+      items: cart.map((i) => ({ productId: i.productId, quantity: i.qty, unitPrice: i.price, total: i.total })),
+      discount,
+      payments,
+      customerDocument,
+    }
+    const total = round2(cart.reduce((t, i) => t + i.total, 0) - discount)
+    const keepOffline = () => {
+      try {
+        sync.enqueue(payload, { total, items: cart.length, payments: payments.map((p) => p.method) })
+      } catch {
+        toast.error('Sem internet e sem espaço no aparelho para guardar a venda')
+        throw new Error('fila cheia')
+      }
+      return { offline: true }
+    }
+    if (!navigator.onLine) return keepOffline()
     try {
-      const { data } = await api.post('/pdv/sales', {
-        clientId: modal.clientId,
-        sessionId: session.id,
-        soldAt: new Date().toISOString(),
-        items: cart.map((i) => ({ productId: i.productId, quantity: i.qty, unitPrice: i.price, total: i.total })),
-        discount,
-        payments,
-        customerDocument,
-      })
+      const { data } = await api.post('/pdv/sales', payload)
       return data
     } catch (err) {
-      const msg = err.response?.data?.error
-        || (err.response ? 'Não foi possível gravar a venda' : 'Sem conexão com o servidor: a venda não foi gravada. Tente de novo.')
-      toast.error(msg)
-      if (err.response?.status === 409) loadSession()
+      if (!err.response || err.response.status >= 500) return keepOffline() // sem resposta: guarda e envia depois
+      toast.error(err.response.data?.error || 'Não foi possível gravar a venda')
+      if (err.response.status === 409) loadSession()
       throw err
     }
   }
@@ -334,7 +373,7 @@ export default function Pdv() {
         </div>
         <div className="flex-1" />
         <PayablesBadge summary={payables} onClick={openPayables} />
-        <SyncStatus online={online} pending={0} onSync={() => { loadSession(); reload() }} />
+        <SyncStatus online={online} pending={sync.pending} failed={sync.failed} syncing={sync.syncing} onSync={() => { sync.syncNow(); loadSession(); reload() }} />
         <span className="text-lg font-semibold tabular-nums">
           {now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
         </span>
@@ -380,6 +419,8 @@ export default function Pdv() {
       {screen === 'close' && (
         <CloseCashScreen
           sessionId={session.id}
+          pendingSales={sync.pending + sync.failed}
+          onSync={sync.syncNow}
           onBack={() => setClosing(false)}
           onClosed={() => { setClosing(false); setSession(null); setCart([]); setLastKey(null) }}
         />
@@ -608,7 +649,7 @@ export default function Pdv() {
         <PdvInvoiceImport onClose={closeModal} onPosted={() => { reload(); reloadPayables() }} />
       )}
       {modal?.type === 'sales' && session && (
-        <SalesPanel sessionId={session.id} onClose={closeModal} />
+        <SalesPanel sessionId={session.id} queue={sync.queue} onDiscard={sync.discard} onClose={closeModal} />
       )}
       {modal?.type === 'payables' && (
         <PayablesPanel onClose={closeModal} onChanged={reloadPayables} />
@@ -631,21 +672,24 @@ export default function Pdv() {
 
 // ---------------------------------------------------------------------------
 
-function SyncStatus({ online, pending, onSync }) {
+function SyncStatus({ online, pending, failed = 0, syncing, onSync }) {
   return (
     <button
       onClick={onSync}
-      className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium ${online ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-amber-400 text-amber-950'}`}
-      title={online ? 'Atualizar caixa e produtos' : 'Sem internet: as vendas não estão sendo gravadas até a conexão voltar'}
+      className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium ${failed > 0 ? 'bg-red-500 text-white' : online ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-amber-400 text-amber-950'}`}
+      title={online
+        ? (pending ? 'Enviar agora as vendas guardadas no aparelho' : 'Atualizar caixa e produtos')
+        : 'Sem internet: as vendas ficam guardadas neste aparelho e são enviadas quando a conexão voltar'}
     >
       {online ? <FiCloud size={14} /> : <FiCloudOff size={14} />}
       {online ? 'Online' : 'Offline'}
       {pending > 0 && (
         <span className="flex items-center gap-1">
-          · {pending} {pending === 1 ? 'venda pendente' : 'vendas pendentes'}
-          {online && <FiRefreshCw size={12} />}
+          · {pending} {pending === 1 ? 'venda a enviar' : 'vendas a enviar'}
+          {online && <FiRefreshCw size={12} className={syncing ? 'animate-spin' : ''} />}
         </span>
       )}
+      {failed > 0 && <span>· {failed} com erro</span>}
     </button>
   )
 }

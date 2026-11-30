@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { FiX, FiCheckCircle, FiDelete, FiTrash2, FiArrowDownCircle, FiArrowUpCircle, FiCloud } from 'react-icons/fi'
+import { FiX, FiCheckCircle, FiDelete, FiTrash2, FiArrowDownCircle, FiArrowUpCircle, FiCloud, FiCloudOff } from 'react-icons/fi'
 import { LuBanknote, LuCreditCard, LuWallet, LuScale } from 'react-icons/lu'
 import { MdPix } from 'react-icons/md'
 import { PAYMENT_METHODS, brl, kg, round2 } from './pdvUtils.js'
@@ -156,7 +156,7 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
     setSaving(true)
     try {
       const result = await onSubmit({ payments: payments.map(({ method: m, amount }) => ({ method: m, amount })), discount, customerDocument: docDigits })
-      setDone({ change, number: result?.number })
+      setDone({ change, number: result?.number, offline: !!result?.offline })
     } catch {
       // o erro já foi mostrado por quem gravou; a venda continua na tela para tentar de novo
     } finally {
@@ -184,9 +184,15 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
           ) : (
             <p className="text-2xl font-semibold text-gray-800 dark:text-white">Pagamento recebido</p>
           )}
-          <p className="flex items-center gap-2 text-sm px-3 py-1.5 rounded-full bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300">
-            <FiCloud /> Venda {done.number ? `nº ${done.number} ` : ''}gravada
-          </p>
+          {done.offline ? (
+            <p className="flex items-center gap-2 text-sm px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+              <FiCloudOff /> Venda guardada no aparelho. Será enviada quando a internet voltar.
+            </p>
+          ) : (
+            <p className="flex items-center gap-2 text-sm px-3 py-1.5 rounded-full bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300">
+              <FiCloud /> Venda {done.number ? `nº ${done.number} ` : ''}gravada
+            </p>
+          )}
           <button autoFocus onClick={() => onFinish(done)} className="mt-4 w-full md:w-auto md:px-10 py-3.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-lg font-semibold">
             Nova venda <span className="opacity-70 text-sm">(Enter)</span>
           </button>

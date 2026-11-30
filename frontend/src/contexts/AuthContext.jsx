@@ -26,8 +26,9 @@ export function AuthProvider({ children }) {
           setUser(res.data)
           storage.setItem('zapcakes_user', JSON.stringify(res.data))
         })
-        .catch(() => {
-          logout()
+        .catch((err) => {
+          // Sem internet (PDV offline) mantém o login salvo; só sai quando o servidor recusar o token
+          if (err.response?.status === 401) logout()
         })
         .finally(() => setLoading(false))
     } else {

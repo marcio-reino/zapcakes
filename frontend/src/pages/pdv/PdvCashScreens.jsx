@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import toast from 'react-hot-toast'
-import { FiUnlock, FiLock, FiArrowLeft, FiCheckCircle, FiArrowUpCircle, FiArrowDownCircle } from 'react-icons/fi'
+import { FiUnlock, FiLock, FiArrowLeft, FiCheckCircle, FiArrowUpCircle, FiArrowDownCircle, FiAlertTriangle } from 'react-icons/fi'
 import api from '../../services/api.js'
 import { Numpad, useDigitEntry, METHOD_ICONS } from './PdvModals.jsx'
 import { PAYMENT_METHODS, brl, round2 } from './pdvUtils.js'
@@ -65,7 +65,7 @@ function parseMoney(text) {
 }
 const moneyText = (n) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export function CloseCashScreen({ sessionId, onBack, onClosed }) {
+export function CloseCashScreen({ sessionId, pendingSales = 0, onSync, onBack, onClosed }) {
   const [data, setData] = useState(null)
   const [counted, setCounted] = useState(null)
   const [notes, setNotes] = useState('')
@@ -81,6 +81,23 @@ export function CloseCashScreen({ sessionId, onBack, onClosed }) {
       })
       .catch(() => toast.error('Não foi possível carregar o caixa'))
   }, [sessionId])
+
+  // O fechamento confere com o servidor: as vendas guardadas no aparelho precisam ser enviadas antes
+  if (pendingSales > 0) {
+    return (
+      <div className="flex-1 flex items-center justify-center p-6">
+        <div className="max-w-md text-center space-y-4 bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-8">
+          <FiAlertTriangle size={44} className="mx-auto text-amber-500" />
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Há {pendingSales} {pendingSales === 1 ? 'venda' : 'vendas'} ainda não {pendingSales === 1 ? 'enviada' : 'enviadas'}</h1>
+          <p className="text-gray-600 dark:text-gray-300">Elas estão guardadas neste aparelho. Conecte à internet e envie antes de fechar o caixa, para a conferência bater. Vendas com erro aparecem em "Vendas do caixa".</p>
+          <div className="flex justify-center gap-3">
+            <button onClick={onBack} className="px-5 py-3 rounded-xl border border-gray-300 dark:border-gray-600 font-medium">Voltar às vendas</button>
+            <button onClick={onSync} className="px-5 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold">Enviar agora</button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   if (!data || !counted) return <div className="flex-1 flex items-center justify-center text-gray-500">Carregando o caixa…</div>
 

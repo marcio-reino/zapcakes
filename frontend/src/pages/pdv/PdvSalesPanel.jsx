@@ -8,7 +8,7 @@ const timeOf = (d) => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit',
 const methodName = (id) => PAYMENT_METHODS.find((m) => m.id === id)?.short || id
 
 // Vendas do caixa aberto, com detalhe dos itens e cancelamento (com motivo)
-export function SalesPanel({ sessionId, onClose, onChanged }) {
+export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChanged }) {
   const [sales, setSales] = useState(null)
   const [open, setOpen] = useState(null)
   const [cancelling, setCancelling] = useState(null) // { id, reason }
@@ -62,8 +62,32 @@ export function SalesPanel({ sessionId, onClose, onChanged }) {
         </header>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-2">
+          {queue.length > 0 && (
+            <section className="space-y-2 pb-3">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">Guardadas no aparelho · aguardando envio</h3>
+              {queue.map((q) => (
+                <div key={q.clientId} className={`rounded-xl bg-white dark:bg-gray-800 shadow-sm p-4 border-l-4 ${q.status === 'FAILED' ? 'border-l-red-500' : 'border-l-amber-400'}`}>
+                  <div className="flex items-center gap-3 text-sm">
+                    <span className="text-gray-500 tabular-nums">{timeOf(q.payload.soldAt || q.queuedAt)}</span>
+                    <span className="flex-1 text-gray-600 dark:text-gray-300">
+                      {q.meta?.items || q.payload.items.length} {(q.meta?.items || q.payload.items.length) === 1 ? 'item' : 'itens'} · {(q.meta?.payments || q.payload.payments.map((p) => p.method)).map(methodName).join(' + ')}
+                    </span>
+                    <span className="font-bold tabular-nums">{brl(q.meta?.total ?? 0)}</span>
+                  </div>
+                  {q.status === 'FAILED' ? (
+                    <div className="mt-2 flex items-center justify-between gap-3 text-sm">
+                      <span className="text-red-600">Recusada pelo servidor: {q.error}</span>
+                      <button onClick={() => { if (window.confirm('Descartar esta venda? Ela não será gravada.')) onDiscard?.(q.clientId) }} className="shrink-0 text-red-600 font-semibold hover:underline">Descartar</button>
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">Será enviada automaticamente quando a internet voltar</p>
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
           {sales === null && <p className="text-center text-gray-500 py-10">Carregando…</p>}
-          {sales?.length === 0 && <p className="text-center text-gray-500 py-16">Nenhuma venda neste caixa ainda.</p>}
+          {sales?.length === 0 && queue.length === 0 && <p className="text-center text-gray-500 py-16">Nenhuma venda neste caixa ainda.</p>}
           {sales?.map((s) => {
             const cancelled = s.status === 'CANCELLED'
             const expanded = open === s.id
