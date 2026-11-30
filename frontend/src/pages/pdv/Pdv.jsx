@@ -5,7 +5,7 @@ import {
   FiCamera, FiMoreVertical, FiTrash2, FiMinus, FiPlus, FiCloud, FiCloudOff, FiRefreshCw,
   FiArrowUpCircle, FiArrowDownCircle, FiLock, FiUnlock, FiMoon, FiSun, FiLogOut, FiSearch,
 } from 'react-icons/fi'
-import { LuScanBarcode, LuScale, LuPackagePlus } from 'react-icons/lu'
+import { LuScanBarcode, LuScale, LuPackagePlus, LuFileInput } from 'react-icons/lu'
 import { useTheme } from '../../contexts/ThemeContext.jsx'
 import { useAuth } from '../../contexts/AuthContext.jsx'
 import api from '../../services/api.js'
@@ -15,6 +15,7 @@ import { PaymentModal, WeightModal, CashMoveModal, METHOD_ICONS } from './PdvMod
 import { CameraOverlay } from './PdvCamera.jsx'
 import { OpenCashScreen, CloseCashScreen } from './PdvCashScreens.jsx'
 import { PdvProductForm } from './PdvProductForm.jsx'
+import { PdvInvoiceImport } from './PdvInvoiceImport.jsx'
 
 // PDV (versão PC). Os produtos vêm do cadastro de Produtos do painel (ativos e com "Mostrar no PDV").
 // Caixa e vendas ainda são de demonstração: passam a ser gravados na Fase 4.
@@ -203,6 +204,7 @@ export default function Pdv() {
     function onKey(e) {
       if (e.key === 'F2') { e.preventDefault(); scanRef.current?.focus() }
       else if (e.key === 'F4') { e.preventDefault(); setModal({ type: 'product', barcode: notFound, fromNotFound: !!notFound }) }
+      else if (e.key === 'F6') { e.preventDefault(); setModal({ type: 'invoice' }) }
       else if (e.key === 'F7') { e.preventDefault(); setModal({ type: 'camera' }) }
       else if (e.key === 'F8') { e.preventDefault(); setModal({ type: 'cash', initialType: 'SANGRIA' }) }
       else if (e.key === 'F9') { e.preventDefault(); if (lastItem) removeItem(lastItem.key) }
@@ -272,6 +274,7 @@ export default function Pdv() {
                 <MenuItem icon={FiLock} label="Fechar caixa" onClick={() => { setMenuOpen(false); setScreen('close') }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
                 <MenuItem icon={LuPackagePlus} label="Cadastrar produto" hint="F4" onClick={() => { setMenuOpen(false); setModal({ type: 'product', barcode: '' }) }} />
+                <MenuItem icon={LuFileInput} label="Importar nota fiscal" hint="F6" onClick={() => { setMenuOpen(false); setModal({ type: 'invoice' }) }} />
                 <MenuItem icon={FiRefreshCw} label="Atualizar produtos" onClick={async () => { setMenuOpen(false); if (await reload()) toast.success('Produtos atualizados'); else toast.error('Sem conexão com o servidor') }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
                 <p className="px-4 pb-1 text-[11px] uppercase tracking-wide text-gray-400">Demonstração</p>
@@ -405,6 +408,7 @@ export default function Pdv() {
             <div className="shrink-0 flex flex-wrap gap-x-6 gap-y-1 px-5 py-2.5 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-400">
               <Shortcut k="F2" label="Buscar" />
               <Shortcut k="F4" label="Cadastrar produto" />
+              <Shortcut k="F6" label="Importar nota" />
               <Shortcut k="F7" label="Câmera" />
               <Shortcut k="F8" label="Sangria" />
               <Shortcut k="F9" label="Remover último item" />
@@ -508,6 +512,9 @@ export default function Pdv() {
           onClose={closeModal}
           onSaved={(product) => handleProductSaved(product, !!modal.fromNotFound)}
         />
+      )}
+      {modal?.type === 'invoice' && (
+        <PdvInvoiceImport onClose={closeModal} onPosted={() => reload()} />
       )}
       {modal?.type === 'camera' && (
         <CameraOverlay

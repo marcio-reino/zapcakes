@@ -41,6 +41,8 @@ describe('parsePdvFields', () => {
     expect(parsePdvFields({ soldBy: 'LITRO' }).error).toBe('Forma de venda inválida')
     expect(parsePdvFields({ scaleCode: '1234567' }).error).toBe('Código da balança inválido')
     expect(parsePdvFields({ costPrice: '-1' }).error).toBe('Preço de custo inválido')
+    expect(parsePdvFields({ minStock: '-2' }).error).toBe('Estoque mínimo inválido')
+    expect(parsePdvFields({ minStock: '5' }).data).toEqual({ minStock: 5 })
   })
 
   it('valida e limpa os dados fiscais', () => {

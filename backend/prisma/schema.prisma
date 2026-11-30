@@ -44,6 +44,9 @@ model User {
   deliveryZones         DeliveryZone[]
   additionals           Additional[]
   catalogEvents         CatalogEvent[]
+  suppliers             Supplier[]
+  purchaseInvoices      PurchaseInvoice[]
+  payables              PayableInstallment[]
 
   @@map("users")
 }
@@ -296,6 +299,7 @@ model Product {
   scaleCode   String?       @map("scale_code") @db.VarChar(6)  // código do produto na etiqueta da balança
   costPrice   Decimal?      @map("cost_price") @db.Decimal(10, 2)
   stock       Decimal?      @db.Decimal(12, 3)                 // null = não controla estoque
+  minStock    Decimal?      @map("min_stock") @db.Decimal(12, 3) // estoque mínimo (aviso para repor)
 
   // Dados fiscais (opcionais) — prontos para a emissão de NFC-e no futuro
   ncm            String? @db.VarChar(8)
@@ -315,6 +319,8 @@ model Product {
   orderItems OrderItem[]
   comboItems ComboItem[]
   productAdditionals ProductAdditional[]
+  supplierItems      SupplierItem[]
+  purchaseItems      PurchaseInvoiceItem[]
 
   @@unique([userId, barcode])
   @@unique([userId, scaleCode])
@@ -324,6 +330,146 @@ model Product {
 enum ProductSoldBy {
   UNIT
   KG
+}
+
+// ---------------------------------------------------------------------------
+// Notas fiscais de entrada (importadas pelo PDV)
+// ---------------------------------------------------------------------------
+
+// Fornecedores (emitentes das notas de entrada)
+model Supplier {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  document  String   @db.VarChar(14) // CNPJ ou CPF, só números
+  name      String
+  tradeName String?  @map("trade_name")
+  stateReg  String?  @map("state_reg") @db.VarChar(20) // inscrição estadual
+  uf        String?  @db.VarChar(2)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items    SupplierItem[]
+  invoices PurchaseInvoice[]
+
+  @@unique([userId, document])
+  @@map("suppliers")
+}
+
+// Vínculo do item do fornecedor com um produto ou insumo: a próxima nota do mesmo
+// fornecedor reconhece o item sozinha, mesmo quando vem "SEM GTIN".
+model SupplierItem {
+  id               Int      @id @default(autoincrement())
+  supplierId       Int      @map("supplier_id")
+  supplierCode     String   @map("supplier_code") @db.VarChar(60) // código do produto no fornecedor (cProd)
+  description      String?  @db.VarChar(255) // última descrição na nota
+  productId        Int?     @map("product_id")
+  materialId       Int?     @map("material_id")
+  purchaseUnit     String?  @map("purchase_unit") @db.VarChar(6) // unidade da nota (CX, FD, UN, KG...)
+  conversionFactor Decimal  @default(1) @map("conversion_factor") @db.Decimal(12, 4) // unidades de estoque por unidade da nota
+  packBarcode      String?  @map("pack_barcode") @db.VarChar(50) // GTIN da embalagem de compra (caixa)
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  supplier Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  product  Product?  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  material Material? @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([supplierId, supplierCode])
+  @@map("supplier_items")
+}
+
+enum PurchaseInvoiceSource {
+  XML // XML enviado pelo fornecedor
+  MANUAL // itens digitados
+  SEFAZ // baixado automaticamente (futuro: certificado A1 / API)
+}
+
+enum PurchaseItemTarget {
+  PRODUCT
+  MATERIAL
+  IGNORED
+}
+
+// Nota fiscal de entrada
+model PurchaseInvoice {
+  id            Int                   @id @default(autoincrement())
+  userId        Int                   @map("user_id")
+  supplierId    Int?                  @map("supplier_id")
+  accessKey     String?               @map("access_key") @db.VarChar(44) // chave de acesso (44 dígitos)
+  model         String?               @db.VarChar(2) // 55 = NF-e, 65 = NFC-e
+  series        String?               @db.VarChar(3)
+  number        String?               @db.VarChar(9)
+  issuedAt      DateTime?             @map("issued_at") // data de emissão da nota
+  entryDate     DateTime              @map("entry_date") // data de entrada na padaria
+  totalProducts Decimal               @default(0) @map("total_products") @db.Decimal(12, 2)
+  totalInvoice  Decimal               @default(0) @map("total_invoice") @db.Decimal(12, 2)
+  source        PurchaseInvoiceSource @default(MANUAL)
+  xml           String?               @db.MediumText
+  notes         String?               @db.Text
+  createdAt     DateTime              @default(now()) @map("created_at")
+  updatedAt     DateTime              @updatedAt @map("updated_at")
+
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  supplier     Supplier?             @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  items        PurchaseInvoiceItem[]
+  installments PayableInstallment[]
+
+  @@unique([userId, accessKey])
+  @@map("purchase_invoices")
+}
+
+model PurchaseInvoiceItem {
+  id               Int                @id @default(autoincrement())
+  invoiceId        Int                @map("invoice_id")
+  itemNumber       Int                @map("item_number")
+  supplierCode     String?            @map("supplier_code") @db.VarChar(60)
+  description      String             @db.VarChar(255)
+  gtin             String?            @db.VarChar(50)
+  ncm              String?            @db.VarChar(8)
+  cfop             String?            @db.VarChar(4)
+  taxSituation     String?            @map("tax_situation") @db.VarChar(4) // CST/CSOSN da nota do fornecedor
+  unit             String?            @db.VarChar(6)
+  quantity         Decimal            @db.Decimal(14, 4)
+  unitPrice        Decimal            @map("unit_price") @db.Decimal(14, 4)
+  total            Decimal            @db.Decimal(12, 2)
+  target           PurchaseItemTarget
+  productId        Int?               @map("product_id")
+  materialId       Int?               @map("material_id")
+  conversionFactor Decimal            @default(1) @map("conversion_factor") @db.Decimal(12, 4)
+  stockQuantity    Decimal            @default(0) @map("stock_quantity") @db.Decimal(14, 4) // quantidade que entrou no estoque
+
+  invoice  PurchaseInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product  Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  material Material?       @relation(fields: [materialId], references: [id], onDelete: SetNull)
+
+  @@map("purchase_invoice_items")
+}
+
+enum PayableStatus {
+  OPEN
+  PAID
+  CANCELLED
+}
+
+// Parcelas a pagar da nota de entrada (o aviso de vencimento no PDV vem daqui)
+model PayableInstallment {
+  id        Int           @id @default(autoincrement())
+  userId    Int           @map("user_id")
+  invoiceId Int           @map("invoice_id")
+  number    String?       @db.VarChar(20) // número da duplicata (001, 002...)
+  dueDate   DateTime      @map("due_date") @db.Date
+  amount    Decimal       @db.Decimal(12, 2)
+  status    PayableStatus @default(OPEN)
+  paidAt    DateTime?     @map("paid_at")
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invoice PurchaseInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, dueDate])
+  @@map("payable_installments")
 }
 
 // Combos (conjunto de produtos com desconto)
@@ -640,6 +786,8 @@ model Material {
   shoppingListItems ShoppingListItem[]
   recipeItems       RecipeItem[]
   stockMovements    StockMovement[]
+  supplierItems     SupplierItem[]
+  purchaseItems     PurchaseInvoiceItem[]
 
   @@map("materials")
 }

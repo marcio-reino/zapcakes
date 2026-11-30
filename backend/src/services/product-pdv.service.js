@@ -61,7 +61,7 @@ export function parsePdvFields(body = {}) {
     }
   }
 
-  for (const [key, label] of [['costPrice', 'Preço de custo'], ['stock', 'Estoque']]) {
+  for (const [key, label] of [['costPrice', 'Preço de custo'], ['stock', 'Estoque'], ['minStock', 'Estoque mínimo']]) {
     if (!has(key)) continue
     const r = parseDecimal(body[key], label, { min: key === 'stock' ? -Infinity : 0 })
     if (r.error) return { error: r.error }

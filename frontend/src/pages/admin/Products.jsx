@@ -43,7 +43,7 @@ const EMPTY_FORM = {
   name: '', description: '', price: '', categoryId: '', image: null, minOrder: 1, maxOrder: 500,
   allowInspirationImages: false, inspirationInstruction: '', maxInspirationImages: 3, recipeId: '', eventId: '',
   // PDV
-  pdvVisible: true, soldBy: 'UNIT', barcode: '', scaleCode: '', costPrice: '', stock: '',
+  pdvVisible: true, soldBy: 'UNIT', barcode: '', scaleCode: '', costPrice: '', stock: '', minStock: '',
   // Fiscal (para a emissão de cupom no futuro)
   ncm: '', cest: '', cfop: '', fiscalOrigin: '', taxSituation: '', commercialUnit: '',
 }
@@ -168,6 +168,7 @@ export default function AdminProducts() {
         ? Number(product.costPrice).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
         : '',
       stock: decimalText(product.stock),
+      minStock: decimalText(product.minStock),
       ncm: product.ncm || '',
       cest: product.cest || '',
       cfop: product.cfop || '',
@@ -233,6 +234,7 @@ export default function AdminProducts() {
         scaleCode: form.soldBy === 'KG' ? form.scaleCode.trim() : '',
         costPrice: form.costPrice ? parseBRL(form.costPrice) : '',
         stock: String(form.stock).trim().replace(',', '.'),
+        minStock: String(form.minStock).trim().replace(',', '.'),
         ncm: form.ncm,
         cest: form.cest,
         cfop: form.cfop,
@@ -487,7 +489,7 @@ export default function AdminProducts() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className={labelClass}>Preço de custo</label>
                   <div className="relative">
@@ -498,6 +500,10 @@ export default function AdminProducts() {
                 <div>
                   <label className={labelClass}>Estoque {form.soldBy === 'KG' ? '(kg)' : ''}</label>
                   <input type="text" inputMode="decimal" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value.replace(/[^\d,.-]/g, '') })} className={inputClass} placeholder="Vazio = não controla" />
+                </div>
+                <div>
+                  <label className={labelClass}>Estoque mínimo</label>
+                  <input type="text" inputMode="decimal" value={form.minStock} onChange={(e) => setForm({ ...form, minStock: e.target.value.replace(/[^\d,.]/g, '') })} className={inputClass} placeholder="Avisa para repor" />
                 </div>
               </div>
 
