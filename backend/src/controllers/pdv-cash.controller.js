@@ -1,0 +1,240 @@
+import prisma from '../config/database.js'
+import { buildSale, summarizeSession, parseCounted } from '../services/pdv-sale.service.js'
+
+const round2 = (v) => Math.round(Number(v) * 100) / 100
+const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode })
+const fail = (reply, err) => {
+  if (err.statusCode) return reply.status(err.statusCode).send({ error: err.message })
+  throw err
+}
+
+const saleInclude = { items: true, payments: true }
+
+function presentSession(s) {
+  return {
+    id: s.id,
+    status: s.status,
+    register: s.register ? { id: s.register.id, name: s.register.name } : null,
+    operatorName: s.operatorName,
+    openingAmount: Number(s.openingAmount),
+    openedAt: s.openedAt,
+    closedAt: s.closedAt,
+    expected: s.expected,
+    counted: s.counted,
+    difference: s.difference === null ? null : Number(s.difference),
+    closingNotes: s.closingNotes,
+  }
+}
+
+function presentSale(s) {
+  return {
+    id: s.id, clientId: s.clientId, number: s.number, status: s.status, soldAt: s.soldAt,
+    subtotal: Number(s.subtotal), discount: Number(s.discount), total: Number(s.total), paid: Number(s.paid), change: Number(s.change),
+    customerDocument: s.customerDocument, cancelledAt: s.cancelledAt, cancelReason: s.cancelReason, fiscalStatus: s.fiscalStatus,
+    items: (s.items || []).map((i) => ({ id: i.id, productId: i.productId, name: i.name, soldBy: i.soldBy, quantity: Number(i.quantity), unitPrice: Number(i.unitPrice), total: Number(i.total) })),
+    payments: (s.payments || []).map((p) => ({ method: p.method, amount: Number(p.amount) })),
+  }
+}
+
+async function loadSession(userId, id) {
+  return prisma.cashSession.findFirst({ where: { id: Number(id), userId }, include: { register: true } })
+}
+
+async function sessionSummary(session) {
+  const [sales, movements] = await Promise.all([
+    prisma.sale.findMany({ where: { sessionId: session.id }, select: { status: true, total: true, discount: true, change: true, payments: { select: { method: true, amount: true } } } }),
+    prisma.cashMovement.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: 'asc' } }),
+  ])
+  return {
+    summary: summarizeSession(session, sales, movements),
+    movements: movements.map((m) => ({ id: m.id, type: m.type, amount: Number(m.amount), reason: m.reason, createdAt: m.createdAt })),
+  }
+}
+
+// Caixa padrão da padaria ("Caixa 01"), criado no primeiro uso
+async function defaultRegister(userId) {
+  const existing = await prisma.pdvRegister.findFirst({ where: { userId, active: true }, orderBy: { id: 'asc' } })
+  return existing || prisma.pdvRegister.create({ data: { userId, name: 'Caixa 01' } })
+}
+
+export class PdvCashController {
+  async current(request) {
+    const session = await prisma.cashSession.findFirst({
+      where: { userId: request.user.id, status: 'OPEN' },
+      include: { register: true },
+      orderBy: { openedAt: 'desc' },
+    })
+    if (!session) return { session: null }
+    return { session: presentSession(session), ...(await sessionSummary(session)) }
+  }
+
+  async open(request, reply) {
+    const userId = request.user.id
+    const openingAmount = round2(request.body?.openingAmount)
+    if (!(openingAmount >= 0)) return reply.status(400).send({ error: 'Troco inicial inválido' })
+    const already = await prisma.cashSession.findFirst({ where: { userId, status: 'OPEN' }, select: { id: true } })
+    if (already) return reply.status(409).send({ error: 'Já existe um caixa aberto' })
+    const [register, user] = await Promise.all([
+      defaultRegister(userId),
+      prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
+    ])
+    const operatorName = String(request.body?.operatorName || user?.name || 'Operador').trim().slice(0, 100)
+    const session = await prisma.cashSession.create({
+      data: { userId, registerId: register.id, operatorName, openingAmount },
+      include: { register: true },
+    })
+    return reply.status(201).send({ session: presentSession(session), ...(await sessionSummary(session)) })
+  }
+
+  async summary(request, reply) {
+    const session = await loadSession(request.user.id, request.params.id)
+    if (!session) return reply.status(404).send({ error: 'Caixa não encontrado' })
+    return { session: presentSession(session), ...(await sessionSummary(session)) }
+  }
+
+  async addMovement(request, reply) {
+    const session = await loadSession(request.user.id, request.params.id)
+    if (!session) return reply.status(404).send({ error: 'Caixa não encontrado' })
+    if (session.status !== 'OPEN') return reply.status(409).send({ error: 'O caixa está fechado' })
+    const type = request.body?.type
+    if (!['SANGRIA', 'SUPRIMENTO'].includes(type)) return reply.status(400).send({ error: 'Tipo de movimentação inválido' })
+    const amount = round2(request.body?.amount)
+    if (!(amount > 0)) return reply.status(400).send({ error: 'Valor inválido' })
+    if (type === 'SANGRIA') {
+      const { summary } = await sessionSummary(session)
+      if (amount > summary.expected.CASH) return reply.status(400).send({ error: 'A sangria é maior que o dinheiro esperado na gaveta' })
+    }
+    const reason = request.body?.reason ? String(request.body.reason).trim().slice(0, 255) : null
+    const movement = await prisma.cashMovement.create({ data: { sessionId: session.id, type, amount, reason } })
+    return reply.status(201).send({ id: movement.id, type, amount, reason, createdAt: movement.createdAt })
+  }
+
+  async close(request, reply) {
+    const session = await loadSession(request.user.id, request.params.id)
+    if (!session) return reply.status(404).send({ error: 'Caixa não encontrado' })
+    if (session.status !== 'OPEN') return reply.status(409).send({ error: 'Este caixa já foi fechado' })
+    const counted = parseCounted(request.body?.counted)
+    if (counted.error) return reply.status(400).send({ error: counted.error })
+    const { summary } = await sessionSummary(session)
+    const totalExpected = Object.values(summary.expected).reduce((s, v) => s + v, 0)
+    const totalCounted = Object.values(counted.value).reduce((s, v) => s + v, 0)
+    // Fecha só se ainda estiver aberto (dois cliques ou dois aparelhos ao mesmo tempo)
+    const result = await prisma.cashSession.updateMany({
+      where: { id: session.id, status: 'OPEN' },
+      data: {
+        status: 'CLOSED', closedAt: new Date(), expected: summary.expected, counted: counted.value,
+        difference: round2(totalCounted - totalExpected),
+        closingNotes: request.body?.notes ? String(request.body.notes).slice(0, 2000) : null,
+      },
+    })
+    if (!result.count) return reply.status(409).send({ error: 'Este caixa já foi fechado' })
+    const closed = await loadSession(request.user.id, session.id)
+    return { session: presentSession(closed), summary }
+  }
+
+  async sales(request, reply) {
+    const session = await loadSession(request.user.id, request.params.id)
+    if (!session) return reply.status(404).send({ error: 'Caixa não encontrado' })
+    const sales = await prisma.sale.findMany({ where: { sessionId: session.id }, include: saleInclude, orderBy: { number: 'desc' } })
+    return sales.map(presentSale)
+  }
+
+  // Grava a venda. Reenviar a mesma venda (mesmo clientId) devolve a já gravada, sem duplicar.
+  async createSale(request, reply) {
+    const userId = request.user.id
+    const body = request.body || {}
+    const clientId = String(body.clientId || '').trim()
+    if (!/^[0-9a-zA-Z-]{8,36}$/.test(clientId)) return reply.status(400).send({ error: 'Identificador da venda inválido' })
+
+    const existing = await prisma.sale.findUnique({ where: { userId_clientId: { userId, clientId } }, include: saleInclude })
+    if (existing) return reply.status(200).send({ ...presentSale(existing), duplicate: true })
+
+    const session = body.sessionId
+      ? await prisma.cashSession.findFirst({ where: { id: Number(body.sessionId), userId } })
+      : await prisma.cashSession.findFirst({ where: { userId, status: 'OPEN' }, orderBy: { openedAt: 'desc' } })
+    if (!session) return reply.status(409).send({ error: 'Abra o caixa antes de vender' })
+    if (session.status !== 'OPEN') return reply.status(409).send({ error: 'O caixa desta venda já foi fechado' })
+
+    const ids = [...new Set((body.items || []).map((i) => Number(i.productId)).filter(Number.isInteger))]
+    const products = await prisma.product.findMany({
+      where: { userId, id: { in: ids } },
+      select: { id: true, name: true, soldBy: true, barcode: true, stock: true, ncm: true, cest: true, cfop: true, taxSituation: true, fiscalOrigin: true, commercialUnit: true },
+    })
+    const built = buildSale(body, new Map(products.map((p) => [p.id, p])))
+    if (built.error) return reply.status(400).send({ error: built.error })
+    const sale = built.data
+
+    // Hora da venda: a do PDV (vendas feitas sem internet chegam depois), desde que não esteja no futuro
+    const sentAt = body.soldAt ? new Date(body.soldAt) : null
+    const soldAt = sentAt && !Number.isNaN(sentAt.getTime()) && sentAt.getTime() <= Date.now() + 5 * 60 * 1000 ? sentAt : new Date()
+
+    const controlled = new Set(products.filter((p) => p.stock !== null).map((p) => p.id))
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const created = await prisma.$transaction(async (tx) => {
+          const last = await tx.sale.findFirst({ where: { userId }, orderBy: { number: 'desc' }, select: { number: true } })
+          const row = await tx.sale.create({
+            data: {
+              userId, sessionId: session.id, clientId, number: (last?.number || 0) + 1, soldAt,
+              subtotal: sale.subtotal, discount: sale.discount, total: sale.total, paid: sale.paid, change: sale.change,
+              customerDocument: sale.customerDocument,
+              items: { create: sale.items },
+              payments: { create: sale.payments },
+            },
+            include: saleInclude,
+          })
+          // Baixa de estoque dos produtos que controlam estoque
+          for (const it of sale.items) {
+            if (controlled.has(it.productId)) {
+              await tx.product.update({ where: { id: it.productId }, data: { stock: { decrement: it.quantity } } })
+            }
+          }
+          return row
+        })
+        return reply.status(201).send(presentSale(created))
+      } catch (err) {
+        if (err?.code === 'P2002') {
+          const target = String(err.meta?.target || '')
+          if (target.includes('client')) {
+            const again = await prisma.sale.findUnique({ where: { userId_clientId: { userId, clientId } }, include: saleInclude })
+            if (again) return reply.status(200).send({ ...presentSale(again), duplicate: true })
+          }
+          continue // número da venda disputado por outro caixa: tenta o próximo
+        }
+        throw err
+      }
+    }
+    return reply.status(503).send({ error: 'Não foi possível numerar a venda. Tente de novo.' })
+  }
+
+  async cancelSale(request, reply) {
+    const userId = request.user.id
+    try {
+      const reason = String(request.body?.reason || '').trim().slice(0, 255)
+      if (!reason) throw httpError(400, 'Informe o motivo do cancelamento')
+      const sale = await prisma.sale.findFirst({ where: { id: Number(request.params.id), userId }, include: { ...saleInclude, session: { select: { status: true } } } })
+      if (!sale) throw httpError(404, 'Venda não encontrada')
+      if (sale.status !== 'COMPLETED') throw httpError(409, 'Esta venda já foi cancelada')
+      if (sale.session.status !== 'OPEN') throw httpError(409, 'Só dá para cancelar vendas do caixa aberto')
+      if (sale.fiscalStatus === 'AUTHORIZED') throw httpError(409, 'Venda com cupom fiscal: cancele o cupom primeiro')
+
+      const productIds = sale.items.map((i) => i.productId).filter(Boolean)
+      const controlled = new Set((await prisma.product.findMany({ where: { id: { in: productIds }, stock: { not: null } }, select: { id: true } })).map((p) => p.id))
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const r = await tx.sale.updateMany({ where: { id: sale.id, status: 'COMPLETED' }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason } })
+        if (!r.count) throw httpError(409, 'Esta venda já foi cancelada')
+        for (const it of sale.items) {
+          if (it.productId && controlled.has(it.productId)) {
+            await tx.product.update({ where: { id: it.productId }, data: { stock: { increment: it.quantity } } })
+          }
+        }
+        return tx.sale.findUnique({ where: { id: sale.id }, include: saleInclude })
+      })
+      return presentSale(updated)
+    } catch (err) {
+      return fail(reply, err)
+    }
+  }
+}

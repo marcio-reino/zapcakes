@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { FiX, FiCheckCircle, FiDelete, FiTrash2, FiArrowDownCircle, FiArrowUpCircle, FiCloudOff, FiCloud } from 'react-icons/fi'
+import { FiX, FiCheckCircle, FiDelete, FiTrash2, FiArrowDownCircle, FiArrowUpCircle, FiCloud } from 'react-icons/fi'
 import { LuBanknote, LuCreditCard, LuWallet, LuScale } from 'react-icons/lu'
 import { MdPix } from 'react-icons/md'
 import { PAYMENT_METHODS, brl, kg, round2 } from './pdvUtils.js'
@@ -101,12 +101,23 @@ export function PdvModal({ title, onClose, children, footer, size = 'md:max-w-lg
 // ---------------------------------------------------------------------------
 // Pagamento: várias formas na mesma venda, desconto e troco
 // ---------------------------------------------------------------------------
-export function PaymentModal({ subtotal, initialMethod = 'CASH', online, onClose, onFinish }) {
+// CPF (11) ou CNPJ (14) com máscara
+function docMask(raw) {
+  const d = String(raw).replace(/\D/g, '').slice(0, 14)
+  if (d.length <= 11) return d.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2')
+  return d.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2')
+}
+
+// onSubmit({ payments, discount, customerDocument }) grava a venda e devolve { number }; se falhar, a janela continua aberta
+export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubmit, onFinish }) {
   const [discount, setDiscount] = useState(0)
   const [showDiscount, setShowDiscount] = useState(false)
   const [payments, setPayments] = useState([])
   const [method, setMethod] = useState(initialMethod)
   const [done, setDone] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [customerDocument, setCustomerDocument] = useState('')
+  const [showDocument, setShowDocument] = useState(false)
 
   const due = round2(Math.max(0, subtotal - discount))
   const paid = round2(payments.reduce((s, p) => s + p.amount, 0))
@@ -138,12 +149,23 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', online, onClose
     entry.reset(Math.round(Math.max(0, due - next.reduce((s, p) => s + p.amount, 0)) * 100))
   }
 
-  function finish() {
-    if (remaining > 0 || payments.length === 0) return
-    setDone({ change })
+  async function finish() {
+    if (saving || remaining > 0 || payments.length === 0) return
+    const docDigits = customerDocument.replace(/\D/g, '')
+    if (docDigits && docDigits.length !== 11 && docDigits.length !== 14) return
+    setSaving(true)
+    try {
+      const result = await onSubmit({ payments: payments.map(({ method: m, amount }) => ({ method: m, amount })), discount, customerDocument: docDigits })
+      setDone({ change, number: result?.number })
+    } catch {
+      // o erro já foi mostrado por quem gravou; a venda continua na tela para tentar de novo
+    } finally {
+      setSaving(false)
+    }
   }
 
   function handleEnter() {
+    if (saving) return
     if (done) return onFinish(done)
     if (remaining <= 0 && payments.length) finish()
     else addPayment()
@@ -162,9 +184,8 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', online, onClose
           ) : (
             <p className="text-2xl font-semibold text-gray-800 dark:text-white">Pagamento recebido</p>
           )}
-          <p className={`flex items-center gap-2 text-sm px-3 py-1.5 rounded-full ${online ? 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'}`}>
-            {online ? <FiCloud /> : <FiCloudOff />}
-            {online ? 'Venda enviada ao servidor' : 'Venda salva no aparelho. Será enviada quando a internet voltar.'}
+          <p className="flex items-center gap-2 text-sm px-3 py-1.5 rounded-full bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300">
+            <FiCloud /> Venda {done.number ? `nº ${done.number} ` : ''}gravada
           </p>
           <button autoFocus onClick={() => onFinish(done)} className="mt-4 w-full md:w-auto md:px-10 py-3.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-lg font-semibold">
             Nova venda <span className="opacity-70 text-sm">(Enter)</span>
@@ -186,10 +207,10 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', online, onClose
       footer={
         <button
           onClick={finish}
-          disabled={remaining > 0 || payments.length === 0}
+          disabled={saving || remaining > 0 || payments.length === 0}
           className="w-full py-3.5 rounded-xl bg-green-600 hover:bg-green-700 disabled:bg-gray-300 disabled:text-gray-500 dark:disabled:bg-gray-700 text-white text-lg font-semibold"
         >
-          Finalizar venda
+          {saving ? 'Gravando a venda…' : 'Finalizar venda'}
         </button>
       }
     >
@@ -213,6 +234,22 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', online, onClose
                 <button onClick={() => setShowDiscount(true)} className="text-green-700 dark:text-green-400 font-medium">
                   {discount > 0 ? `- ${brl(discount)}` : 'Aplicar'}
                 </button>
+              )}
+            </div>
+            <div className="flex items-center justify-between text-base md:text-sm">
+              <span className="text-gray-600 dark:text-gray-400">CPF na nota</span>
+              {showDocument ? (
+                <input
+                  autoFocus
+                  inputMode="numeric"
+                  value={customerDocument}
+                  onChange={(e) => setCustomerDocument(docMask(e.target.value))}
+                  placeholder="CPF ou CNPJ"
+                  aria-label="CPF ou CNPJ na nota"
+                  className={`w-44 text-right px-2 py-1.5 rounded-lg border dark:bg-gray-800 dark:text-white text-base md:text-sm ${customerDocument && ![11, 14].includes(customerDocument.replace(/\D/g, '').length) ? 'border-amber-500' : 'border-gray-300 dark:border-gray-600'}`}
+                />
+              ) : (
+                <button onClick={() => setShowDocument(true)} className="text-green-700 dark:text-green-400 font-medium">Informar</button>
               )}
             </div>
             <div className="flex items-end justify-between pt-2 border-t border-gray-200 dark:border-gray-700">

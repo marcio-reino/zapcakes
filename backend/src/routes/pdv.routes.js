@@ -1,11 +1,13 @@
 import { PdvController } from '../controllers/pdv.controller.js'
 import { PurchaseInvoiceController } from '../controllers/purchase-invoice.controller.js'
 import { PayableController } from '../controllers/payable.controller.js'
+import { PdvCashController } from '../controllers/pdv-cash.controller.js'
 
 export async function pdvRoutes(app) {
   const controller = new PdvController()
   const invoices = new PurchaseInvoiceController()
   const payables = new PayableController()
+  const cash = new PdvCashController()
 
   app.addHook('onRequest', app.authenticate)
 
@@ -24,4 +26,14 @@ export async function pdvRoutes(app) {
   app.patch('/payables/:id', payables.update)
   app.post('/payables/:id/pay', payables.pay)
   app.post('/payables/:id/reopen', payables.reopen)
+
+  // Caixa (abertura, sangria/suprimento, fechamento) e vendas
+  app.get('/session/current', cash.current)
+  app.post('/session/open', cash.open)
+  app.get('/session/:id', cash.summary)
+  app.get('/session/:id/sales', cash.sales)
+  app.post('/session/:id/movements', cash.addMovement)
+  app.post('/session/:id/close', cash.close)
+  app.post('/sales', cash.createSale)
+  app.post('/sales/:id/cancel', cash.cancelSale)
 }

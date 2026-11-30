@@ -1,0 +1,123 @@
+import { useState, useEffect, useCallback } from 'react'
+import toast from 'react-hot-toast'
+import { FiX, FiChevronDown, FiChevronUp, FiSlash } from 'react-icons/fi'
+import api from '../../services/api.js'
+import { PAYMENT_METHODS, brl, kg } from './pdvUtils.js'
+
+const timeOf = (d) => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+const methodName = (id) => PAYMENT_METHODS.find((m) => m.id === id)?.short || id
+
+// Vendas do caixa aberto, com detalhe dos itens e cancelamento (com motivo)
+export function SalesPanel({ sessionId, onClose, onChanged }) {
+  const [sales, setSales] = useState(null)
+  const [open, setOpen] = useState(null)
+  const [cancelling, setCancelling] = useState(null) // { id, reason }
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      const { data } = await api.get(`/pdv/session/${sessionId}/sales`)
+      setSales(data)
+    } catch {
+      setSales([])
+      toast.error('Erro ao carregar as vendas')
+    }
+  }, [sessionId])
+
+  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    function onKey(e) { if (e.key === 'Escape' && !cancelling) onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose, cancelling])
+
+  async function cancel() {
+    if (!cancelling?.reason.trim()) return toast.error('Informe o motivo')
+    setBusy(true)
+    try {
+      await api.post(`/pdv/sales/${cancelling.id}/cancel`, { reason: cancelling.reason })
+      toast.success('Venda cancelada')
+      setCancelling(null)
+      await load()
+      onChanged?.()
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Não foi possível cancelar')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const completed = (sales || []).filter((s) => s.status === 'COMPLETED')
+  const total = completed.reduce((t, s) => t + s.total, 0)
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/40 animate-fadeIn" onClick={onClose}>
+      <aside onClick={(e) => e.stopPropagation()} className="w-full max-w-xl h-full flex flex-col bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 shadow-2xl" aria-label="Vendas do caixa">
+        <header className="shrink-0 flex items-center justify-between px-5 py-4 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+          <div>
+            <h2 className="text-lg font-bold">Vendas do caixa</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400">{completed.length} {completed.length === 1 ? 'venda' : 'vendas'} · {brl(total)}</p>
+          </div>
+          <button onClick={onClose} className="p-2 -mr-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700" aria-label="Fechar"><FiX size={22} /></button>
+        </header>
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-2">
+          {sales === null && <p className="text-center text-gray-500 py-10">Carregando…</p>}
+          {sales?.length === 0 && <p className="text-center text-gray-500 py-16">Nenhuma venda neste caixa ainda.</p>}
+          {sales?.map((s) => {
+            const cancelled = s.status === 'CANCELLED'
+            const expanded = open === s.id
+            return (
+              <div key={s.id} className={`rounded-xl bg-white dark:bg-gray-800 shadow-sm border-l-4 ${cancelled ? 'border-l-gray-300 opacity-70' : 'border-l-green-500'}`}>
+                <button onClick={() => setOpen(expanded ? null : s.id)} className="w-full flex items-center gap-3 p-4 text-left">
+                  <span className="text-sm font-semibold tabular-nums text-gray-500 w-14">nº {s.number}</span>
+                  <span className="text-sm text-gray-500 tabular-nums">{timeOf(s.soldAt)}</span>
+                  <span className="flex-1 text-sm text-gray-600 dark:text-gray-300 truncate">
+                    {s.items.length} {s.items.length === 1 ? 'item' : 'itens'} · {s.payments.map((p) => methodName(p.method)).join(' + ')}
+                  </span>
+                  {cancelled && <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-200 dark:bg-gray-700">Cancelada</span>}
+                  <span className={`font-bold tabular-nums ${cancelled ? 'line-through' : ''}`}>{brl(s.total)}</span>
+                  {expanded ? <FiChevronUp className="text-gray-400" /> : <FiChevronDown className="text-gray-400" />}
+                </button>
+
+                {expanded && (
+                  <div className="px-4 pb-4 space-y-3 text-sm">
+                    <ul className="divide-y divide-gray-100 dark:divide-gray-700 border-t border-gray-100 dark:border-gray-700">
+                      {s.items.map((it) => (
+                        <li key={it.id} className="flex justify-between py-1.5">
+                          <span>{it.soldBy === 'KG' ? kg(it.quantity) : `${it.quantity}×`} {it.name}</span>
+                          <span className="tabular-nums">{brl(it.total)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-gray-500">
+                      {s.discount > 0 && <span>Desconto {brl(s.discount)}</span>}
+                      {s.payments.map((p, i) => <span key={i}>{methodName(p.method)} {brl(p.amount)}</span>)}
+                      {s.change > 0 && <span>Troco {brl(s.change)}</span>}
+                      {s.customerDocument && <span>CPF/CNPJ na nota</span>}
+                    </div>
+                    {cancelled ? (
+                      <p className="text-gray-500">Cancelada às {timeOf(s.cancelledAt)} · {s.cancelReason}</p>
+                    ) : cancelling?.id === s.id ? (
+                      <div className="flex items-center gap-2 rounded-lg bg-red-50 dark:bg-red-900/20 p-3">
+                        <input autoFocus value={cancelling.reason} onChange={(e) => setCancelling({ ...cancelling, reason: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') cancel() }}
+                          placeholder="Motivo do cancelamento" aria-label="Motivo do cancelamento" maxLength={255}
+                          className="flex-1 px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900" />
+                        <button onClick={() => setCancelling(null)} className="px-3 py-2">Voltar</button>
+                        <button disabled={busy} onClick={cancel} className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-semibold">Cancelar venda</button>
+                      </div>
+                    ) : (
+                      <div className="flex justify-end">
+                        <button onClick={() => setCancelling({ id: s.id, reason: '' })} className="flex items-center gap-1.5 text-red-600 hover:underline"><FiSlash size={14} /> Cancelar esta venda</button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </aside>
+    </div>
+  )
+}

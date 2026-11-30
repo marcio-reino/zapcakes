@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   FiCamera, FiMoreVertical, FiTrash2, FiMinus, FiPlus, FiCloud, FiCloudOff, FiRefreshCw,
-  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiLock, FiUnlock, FiMoon, FiSun, FiLogOut, FiSearch,
+  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiLock, FiMoon, FiSun, FiLogOut, FiSearch,
 } from 'react-icons/fi'
 import { LuScanBarcode, LuScale, LuPackagePlus, LuFileInput } from 'react-icons/lu'
 import { useTheme } from '../../contexts/ThemeContext.jsx'
@@ -17,9 +17,15 @@ import { OpenCashScreen, CloseCashScreen } from './PdvCashScreens.jsx'
 import { PdvProductForm } from './PdvProductForm.jsx'
 import { PdvInvoiceImport } from './PdvInvoiceImport.jsx'
 import { PayablesBadge, PayablesPanel, usePayablesSummary, usePayablesDailyAlert } from './PdvPayables.jsx'
+import { SalesPanel } from './PdvSalesPanel.jsx'
 
 // PDV (versão PC). Os produtos vêm do cadastro de Produtos do painel (ativos e com "Mostrar no PDV").
-// Caixa e vendas ainda são de demonstração: passam a ser gravados na Fase 4.
+// Caixa (abertura, sangria/suprimento, fechamento) e vendas são gravados no servidor.
+
+// Id da venda gerado no PDV: reenviar a mesma venda não duplica
+const newClientId = () => (window.crypto?.randomUUID
+  ? window.crypto.randomUUID()
+  : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 14)}`)
 
 let keySeq = 0
 const newKey = () => ++keySeq
@@ -74,9 +80,31 @@ export default function Pdv() {
   const { user } = useAuth()
   const { products, categories, hasData, loading, error, reload } = usePdvCatalog(user?.id)
   const { summary: payables, reload: reloadPayables } = usePayablesSummary()
-  const [screen, setScreen] = useState('sale') // open | sale | close
-  const [online, setOnline] = useState(true)
-  const [pending, setPending] = useState(0)
+  const [session, setSession] = useState(undefined) // undefined = carregando, null = nenhum caixa aberto
+  const [sessionError, setSessionError] = useState(false)
+  const [closing, setClosing] = useState(false)
+  const [online, setOnline] = useState(() => navigator.onLine)
+  const screen = session === undefined ? 'loading' : session === null ? 'open' : closing ? 'close' : 'sale'
+
+  const loadSession = useCallback(async () => {
+    try {
+      const { data } = await api.get('/pdv/session/current')
+      setSession(data.session)
+      setSessionError(false)
+      return data.session
+    } catch {
+      setSessionError(true)
+      return undefined
+    }
+  }, [])
+  useEffect(() => { loadSession() }, [loadSession])
+  useEffect(() => {
+    const on = () => setOnline(true)
+    const off = () => setOnline(false)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', off)
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) }
+  }, [])
   const [cart, setCart] = useState([])
   const [lastKey, setLastKey] = useState(null)
   const [query, setQuery] = useState('')
@@ -186,15 +214,60 @@ export default function Pdv() {
 
   function openPayment(method = 'CASH') {
     if (cart.length === 0) return toast.error('Adicione produtos antes de cobrar')
-    setModal({ type: 'payment', method })
+    setModal({ type: 'payment', method, clientId: newClientId() })
+  }
+
+  // Grava a venda no servidor (chamado pela janela de pagamento)
+  async function submitSale({ payments, discount, customerDocument }) {
+    try {
+      const { data } = await api.post('/pdv/sales', {
+        clientId: modal.clientId,
+        sessionId: session.id,
+        soldAt: new Date().toISOString(),
+        items: cart.map((i) => ({ productId: i.productId, quantity: i.qty, unitPrice: i.price, total: i.total })),
+        discount,
+        payments,
+        customerDocument,
+      })
+      return data
+    } catch (err) {
+      const msg = err.response?.data?.error
+        || (err.response ? 'Não foi possível gravar a venda' : 'Sem conexão com o servidor: a venda não foi gravada. Tente de novo.')
+      toast.error(msg)
+      if (err.response?.status === 409) loadSession()
+      throw err
+    }
   }
 
   function finishSale() {
     setModal(null)
     setCart([])
+    setLastKey(null)
     setQuery('')
-    if (!online) setPending((p) => p + 1)
     focusScan()
+  }
+
+  async function openCash(openingAmount) {
+    try {
+      const { data } = await api.post('/pdv/session/open', { openingAmount })
+      setSession(data.session)
+      setCart([])
+      toast.success('Caixa aberto')
+      focusScan()
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Não foi possível abrir o caixa')
+      if (err.response?.status === 409) loadSession()
+    }
+  }
+
+  async function registerCashMove({ type, amount, reason }) {
+    try {
+      await api.post(`/pdv/session/${session.id}/movements`, { type, amount, reason })
+      closeModal()
+      toast.success(`${type === 'SANGRIA' ? 'Sangria' : 'Suprimento'} de ${brl(amount)} registrado`)
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Não foi possível registrar')
+    }
   }
 
   function closeModal() {
@@ -247,22 +320,21 @@ export default function Pdv() {
 
   return (
     <div className="h-screen min-w-[1024px] flex flex-col bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 overflow-hidden">
-      {/* Fase 1: produtos reais, caixa e vendas ainda de demonstração */}
-      <div className="shrink-0 bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 text-xs px-4 py-1.5 text-center">
-        Os produtos são os do seu cadastro. <b>Caixa e vendas ainda são de demonstração e não são gravados</b> (próximas fases).
-      </div>
 
       {/* Cabeçalho */}
       <header className="shrink-0 flex items-center gap-4 bg-green-700 dark:bg-gray-800 text-white px-5 h-14">
         <img src={logo} alt="ZapCakes" className="h-7 brightness-0 invert dark:brightness-100 dark:invert-0" />
         <span className="text-xs font-bold tracking-wider bg-white/15 rounded px-2 py-0.5">PDV</span>
         <div className="flex flex-col leading-tight pl-4 border-l border-white/20">
-          <span className="text-sm font-semibold">Caixa 01 · Balcão</span>
-          <span className="text-xs text-green-200 dark:text-gray-400">Operador: {user?.name || '—'}</span>
+          <span className="text-sm font-semibold">{session?.register?.name || 'Caixa'}</span>
+          <span className="text-xs text-green-200 dark:text-gray-400">
+            Operador: {session?.operatorName || user?.name || '—'}
+            {session && ` · aberto às ${new Date(session.openedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`}
+          </span>
         </div>
         <div className="flex-1" />
         <PayablesBadge summary={payables} onClick={openPayables} />
-        <SyncStatus online={online} pending={pending} onSync={() => { if (online && pending) { setPending(0); toast.success('Vendas sincronizadas') } }} />
+        <SyncStatus online={online} pending={0} onSync={() => { loadSession(); reload() }} />
         <span className="text-lg font-semibold tabular-nums">
           {now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
         </span>
@@ -276,16 +348,13 @@ export default function Pdv() {
               <div className="absolute right-0 top-12 z-40 w-64 rounded-xl bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 shadow-2xl border border-gray-200 dark:border-gray-700 py-2 text-sm">
                 <MenuItem icon={FiArrowUpCircle} label="Sangria" hint="F8" onClick={() => { setMenuOpen(false); setModal({ type: 'cash', initialType: 'SANGRIA' }) }} />
                 <MenuItem icon={FiArrowDownCircle} label="Suprimento" onClick={() => { setMenuOpen(false); setModal({ type: 'cash', initialType: 'SUPRIMENTO' }) }} />
-                <MenuItem icon={FiLock} label="Fechar caixa" onClick={() => { setMenuOpen(false); setScreen('close') }} />
+                <MenuItem icon={FiList} label="Vendas do caixa" onClick={() => { setMenuOpen(false); if (session) setModal({ type: 'sales' }) }} />
+                <MenuItem icon={FiLock} label="Fechar caixa" onClick={() => { setMenuOpen(false); if (session) setClosing(true) }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
                 <MenuItem icon={LuPackagePlus} label="Cadastrar produto" hint="F4" onClick={() => { setMenuOpen(false); setModal({ type: 'product', barcode: '' }) }} />
                 <MenuItem icon={FiDollarSign} label="Contas a pagar" onClick={() => { setMenuOpen(false); openPayables() }} />
                 <MenuItem icon={LuFileInput} label="Importar nota fiscal" hint="F6" onClick={() => { setMenuOpen(false); setModal({ type: 'invoice' }) }} />
                 <MenuItem icon={FiRefreshCw} label="Atualizar produtos" onClick={async () => { setMenuOpen(false); if (await reload()) toast.success('Produtos atualizados'); else toast.error('Sem conexão com o servidor') }} />
-                <hr className="my-2 border-gray-200 dark:border-gray-700" />
-                <p className="px-4 pb-1 text-[11px] uppercase tracking-wide text-gray-400">Demonstração</p>
-                <MenuItem icon={online ? FiCloudOff : FiCloud} label={online ? 'Simular sem internet' : 'Simular internet de volta'} onClick={() => { setMenuOpen(false); setOnline((v) => !v) }} />
-                <MenuItem icon={FiUnlock} label="Ver tela de abertura" onClick={() => { setMenuOpen(false); setScreen('open') }} />
                 <MenuItem icon={dark ? FiSun : FiMoon} label={dark ? 'Tema claro' : 'Tema escuro'} onClick={() => { setMenuOpen(false); toggleTheme() }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
                 <Link to="/client" className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-100 dark:hover:bg-gray-700">
@@ -297,8 +366,24 @@ export default function Pdv() {
         </div>
       </header>
 
-      {screen === 'open' && <OpenCashScreen onOpen={() => { setScreen('sale'); setCart([]); toast.success('Caixa aberto'); focusScan() }} />}
-      {screen === 'close' && <CloseCashScreen pending={pending} online={online} onBack={() => setScreen('sale')} onClosed={() => setScreen('open')} />}
+      {screen === 'loading' && (
+        <div className="flex-1 flex flex-col items-center justify-center gap-3 text-gray-500">
+          {sessionError ? (
+            <>
+              <p>Não foi possível falar com o servidor.</p>
+              <button onClick={loadSession} className="px-5 py-2.5 rounded-xl bg-green-600 text-white font-semibold">Tentar de novo</button>
+            </>
+          ) : <p>Carregando o caixa…</p>}
+        </div>
+      )}
+      {screen === 'open' && <OpenCashScreen operatorName={user?.name} onOpen={openCash} />}
+      {screen === 'close' && (
+        <CloseCashScreen
+          sessionId={session.id}
+          onBack={() => setClosing(false)}
+          onClosed={() => { setClosing(false); setSession(null); setCart([]); setLastKey(null) }}
+        />
+      )}
 
       {screen === 'sale' && (
         <div className="flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_440px]">
@@ -487,7 +572,7 @@ export default function Pdv() {
       )}
 
       {modal?.type === 'payment' && (
-        <PaymentModal subtotal={subtotal} initialMethod={modal.method} online={online} onClose={closeModal} onFinish={finishSale} />
+        <PaymentModal subtotal={subtotal} initialMethod={modal.method} onClose={closeModal} onSubmit={submitSale} onFinish={finishSale} />
       )}
       {modal?.type === 'weight' && (
         <WeightModal
@@ -508,7 +593,7 @@ export default function Pdv() {
         <CashMoveModal
           initialType={modal.initialType}
           onClose={closeModal}
-          onConfirm={({ type, amount }) => { closeModal(); toast.success(`${type === 'SANGRIA' ? 'Sangria' : 'Suprimento'} de ${brl(amount)} registrado`) }}
+          onConfirm={registerCashMove}
         />
       )}
       {modal?.type === 'product' && (
@@ -521,6 +606,9 @@ export default function Pdv() {
       )}
       {modal?.type === 'invoice' && (
         <PdvInvoiceImport onClose={closeModal} onPosted={() => { reload(); reloadPayables() }} />
+      )}
+      {modal?.type === 'sales' && session && (
+        <SalesPanel sessionId={session.id} onClose={closeModal} />
       )}
       {modal?.type === 'payables' && (
         <PayablesPanel onClose={closeModal} onChanged={reloadPayables} />
@@ -548,7 +636,7 @@ function SyncStatus({ online, pending, onSync }) {
     <button
       onClick={onSync}
       className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium ${online ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-amber-400 text-amber-950'}`}
-      title={online ? 'Sincronizar agora' : 'Sem internet. As vendas ficam salvas no computador.'}
+      title={online ? 'Atualizar caixa e produtos' : 'Sem internet: as vendas não estão sendo gravadas até a conexão voltar'}
     >
       {online ? <FiCloud size={14} /> : <FiCloudOff size={14} />}
       {online ? 'Online' : 'Offline'}
