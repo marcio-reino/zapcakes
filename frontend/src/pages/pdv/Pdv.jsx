@@ -161,7 +161,10 @@ export default function Pdv() {
   const volumes = cart.reduce((s, i) => s + (i.soldBy === 'KG' ? 1 : i.qty), 0)
   const lastItem = cart.find((i) => i.key === lastKey) || cart[cart.length - 1]
 
-  const focusScan = useCallback(() => setTimeout(() => scanRef.current?.focus(), 0), [])
+  // Tela de toque (celular/tablet): não força o foco no campo, senão o teclado da tela abre a cada item
+  const touch = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches, [])
+  const [mobileView, setMobileView] = useState('products') // celular: 'products' | 'cart'
+  const focusScan = useCallback(() => { if (!touch) setTimeout(() => scanRef.current?.focus(), 0) }, [touch])
 
   const addItem = useCallback((product, qty = 1, total) => {
     setCart((prev) => {
@@ -314,10 +317,29 @@ export default function Pdv() {
     focusScan()
   }
 
+  // Leitor USB/Bluetooth com o campo sem foco (comum no tablet): junta as teclas digitadas
+  // em sequência rápida e lança o código no Enter, como se tivesse sido bipado no campo
+  const scanBuffer = useRef({ text: '', at: 0 })
+
   // Atalhos de teclado
   useEffect(() => {
     if (screen !== 'sale' || modal) return
     function onKey(e) {
+      const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
+      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const buf = scanBuffer.current
+        const now = Date.now()
+        if (now - buf.at > 300) buf.text = ''
+        buf.at = now
+        if (e.key.length === 1) { buf.text += e.key; return }
+        if (e.key === 'Enter' && buf.text.length >= 3) {
+          e.preventDefault()
+          const code = buf.text
+          buf.text = ''
+          handleCode(code)
+          return
+        }
+      }
       if (e.key === 'F2') { e.preventDefault(); scanRef.current?.focus() }
       else if (e.key === 'F4') { e.preventDefault(); setModal({ type: 'product', barcode: notFound, fromNotFound: !!notFound }) }
       else if (e.key === 'F6') { e.preventDefault(); setModal({ type: 'invoice' }) }
@@ -358,13 +380,13 @@ export default function Pdv() {
   const gridProducts = category === 'all' ? products : products.filter((p) => p.categoryId === category)
 
   return (
-    <div className="h-screen min-w-[1024px] flex flex-col bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 overflow-hidden">
+    <div className="h-[100dvh] flex flex-col bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 overflow-hidden">
 
       {/* Cabeçalho */}
-      <header className="shrink-0 flex items-center gap-4 bg-green-700 dark:bg-gray-800 text-white px-5 h-14">
-        <img src={logo} alt="ZapCakes" className="h-7 brightness-0 invert dark:brightness-100 dark:invert-0" />
+      <header className="shrink-0 flex items-center gap-2 md:gap-4 bg-green-700 dark:bg-gray-800 text-white px-3 md:px-5 h-14">
+        <img src={logo} alt="ZapCakes" className="h-6 md:h-7 brightness-0 invert dark:brightness-100 dark:invert-0" />
         <span className="text-xs font-bold tracking-wider bg-white/15 rounded px-2 py-0.5">PDV</span>
-        <div className="flex flex-col leading-tight pl-4 border-l border-white/20">
+        <div className="hidden md:flex flex-col leading-tight pl-4 border-l border-white/20 min-w-0">
           <span className="text-sm font-semibold">{session?.register?.name || 'Caixa'}</span>
           <span className="text-xs text-green-200 dark:text-gray-400">
             Operador: {session?.operatorName || user?.name || '—'}
@@ -374,7 +396,7 @@ export default function Pdv() {
         <div className="flex-1" />
         <PayablesBadge summary={payables} onClick={openPayables} />
         <SyncStatus online={online} pending={sync.pending} failed={sync.failed} syncing={sync.syncing} onSync={() => { sync.syncNow(); loadSession(); reload() }} />
-        <span className="text-lg font-semibold tabular-nums">
+        <span className="hidden sm:inline text-lg font-semibold tabular-nums">
           {now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
         </span>
         <div className="relative">
@@ -384,7 +406,13 @@ export default function Pdv() {
           {menuOpen && (
             <>
               <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
-              <div className="absolute right-0 top-12 z-40 w-64 rounded-xl bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 shadow-2xl border border-gray-200 dark:border-gray-700 py-2 text-sm">
+              <div className="absolute right-0 top-12 z-40 w-72 md:w-64 max-h-[calc(100dvh-4rem)] overflow-y-auto rounded-xl bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 shadow-2xl border border-gray-200 dark:border-gray-700 py-2 text-base md:text-sm">
+                {session && (
+                  <div className="md:hidden px-4 pt-1 pb-3 mb-1 border-b border-gray-200 dark:border-gray-700 text-sm">
+                    <p className="font-semibold">{session.register?.name}</p>
+                    <p className="text-gray-500 dark:text-gray-400">{session.operatorName} · aberto às {new Date(session.openedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
+                  </div>
+                )}
                 <MenuItem icon={FiArrowUpCircle} label="Sangria" hint="F8" onClick={() => { setMenuOpen(false); setModal({ type: 'cash', initialType: 'SANGRIA' }) }} />
                 <MenuItem icon={FiArrowDownCircle} label="Suprimento" onClick={() => { setMenuOpen(false); setModal({ type: 'cash', initialType: 'SUPRIMENTO' }) }} />
                 <MenuItem icon={FiList} label="Vendas do caixa" onClick={() => { setMenuOpen(false); if (session) setModal({ type: 'sales' }) }} />
@@ -427,17 +455,17 @@ export default function Pdv() {
       )}
 
       {screen === 'sale' && (
-        <div className="flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_440px]">
+        <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(0,1fr)_320px] lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_440px]">
           {/* ---------------- Coluna principal ---------------- */}
-          <section className="min-h-0 flex flex-col">
+          <section className="flex-1 md:flex-none min-h-0 flex flex-col">
             {/* Campo do leitor */}
-            <div className="shrink-0 px-5 pt-5 pb-3">
-              <form onSubmit={(e) => { e.preventDefault(); handleCode(query) }} className="flex gap-3">
-                <div className="relative flex-1">
-                  <LuScanBarcode className="absolute left-4 top-1/2 -translate-y-1/2 text-green-700 dark:text-green-400" size={26} />
+            <div className="shrink-0 px-3 md:px-5 pt-3 md:pt-5 pb-2 md:pb-3">
+              <form onSubmit={(e) => { e.preventDefault(); handleCode(query) }} className="flex gap-2 md:gap-3">
+                <div className="relative flex-1 min-w-0">
+                  <LuScanBarcode className="absolute left-3 md:left-4 top-1/2 -translate-y-1/2 text-green-700 dark:text-green-400" size={24} />
                   <input
                     ref={scanRef}
-                    autoFocus
+                    autoFocus={!touch}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={handleScanKeyDown}
@@ -445,8 +473,9 @@ export default function Pdv() {
                     aria-expanded={suggestions.length > 0}
                     aria-controls="pdv-suggestions"
                     aria-activedescendant={suggestions.length ? `pdv-sug-${suggestions[activeIdx]?.id}` : undefined}
-                    placeholder="Bipe o código de barras ou digite o nome do produto"
-                    className="w-full pl-14 pr-4 py-4 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-800 text-lg shadow-sm focus:outline-none focus:ring-4 focus:ring-green-600/20"
+                    placeholder={touch ? 'Código de barras ou nome do produto' : 'Bipe o código de barras ou digite o nome do produto'}
+                    enterKeyHint="search"
+                    className="w-full pl-11 md:pl-14 pr-3 md:pr-4 py-3 md:py-4 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-800 text-base md:text-lg shadow-sm focus:outline-none focus:ring-4 focus:ring-green-600/20"
                   />
                   {suggestions.length > 0 && (
                     <div id="pdv-suggestions" role="listbox" className="absolute z-20 left-0 right-0 top-full mt-1 rounded-xl bg-white dark:bg-gray-800 shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
@@ -481,42 +510,53 @@ export default function Pdv() {
                 <button
                   type="button"
                   onClick={() => setModal({ type: 'camera' })}
-                  className="shrink-0 flex items-center gap-2 px-5 rounded-xl bg-gray-900 dark:bg-gray-700 text-white hover:bg-black"
+                  className="shrink-0 flex items-center gap-2 px-4 md:px-5 rounded-xl bg-gray-900 dark:bg-gray-700 text-white hover:bg-black"
                   title="Ler pela câmera (F7)"
+                  aria-label="Ler pela câmera"
                 >
                   <FiCamera size={20} />
-                  <span className="text-sm font-medium">Câmera</span>
+                  <span className="hidden sm:inline text-sm font-medium">Câmera</span>
                 </button>
               </form>
               {notFound ? (
-                <div role="alert" className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-100 px-4 py-2.5">
-                  <span className="text-sm">Código <b className="tabular-nums">{notFound}</b> não está cadastrado.</span>
+                <div role="alert" className="mt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-100 px-4 py-2.5">
+                  <span className="text-sm">Código <b className="tabular-nums break-all">{notFound}</b> não está cadastrado.</span>
                   <span className="flex items-center gap-2 shrink-0">
-                    <button type="button" onClick={() => setModal({ type: 'product', barcode: notFound, fromNotFound: true })} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-semibold">
-                      <LuPackagePlus size={16} /> Cadastrar este produto <kbd className="text-xs opacity-75">F4</kbd>
+                    <button type="button" onClick={() => setModal({ type: 'product', barcode: notFound, fromNotFound: true })} className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-semibold">
+                      <LuPackagePlus size={16} /> Cadastrar este produto <kbd className="hidden lg:inline text-xs opacity-75">F4</kbd>
                     </button>
-                    <button type="button" onClick={() => { setNotFound(''); setQuery(''); focusScan() }} className="px-2 py-1.5 text-sm hover:underline">Ignorar</button>
+                    <button type="button" onClick={() => { setNotFound(''); setQuery(''); focusScan() }} className="px-3 py-2.5 sm:py-1.5 text-sm hover:underline">Ignorar</button>
                   </span>
                 </div>
               ) : (
-                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                <p className="hidden lg:block mt-2 text-xs text-gray-500 dark:text-gray-400">
                   Dica: <b>3*código</b> lança 3 unidades. Na busca por nome, use <b>↑ ↓</b> para escolher e <b>Enter</b> para lançar. A etiqueta da balança é reconhecida sozinha.
                 </p>
               )}
             </div>
 
+            {/* Celular: alterna entre os produtos e os itens da venda */}
+            <div className="md:hidden shrink-0 grid grid-cols-2 gap-1 mx-3 mb-2 p-1 rounded-xl bg-gray-200 dark:bg-gray-800" role="tablist">
+              {[['products', 'Produtos'], ['cart', `Venda${cart.length ? ` · ${cart.length} ${cart.length === 1 ? 'item' : 'itens'}` : ''}`]].map(([v, label]) => (
+                <button key={v} type="button" role="tab" aria-selected={mobileView === v} onClick={() => setMobileView(v)}
+                  className={`py-2.5 rounded-lg text-sm font-semibold ${mobileView === v ? 'bg-white dark:bg-gray-700 text-green-700 dark:text-green-400 shadow-sm' : 'text-gray-600 dark:text-gray-300'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+
             {/* Itens da venda */}
-            <CartTable cart={cart} lastKey={lastKey} onQty={changeQty} onRemove={removeItem}
+            <CartTable cart={cart} lastKey={lastKey} onQty={changeQty} onRemove={removeItem} visibleOnMobile={mobileView === 'cart'}
               onWeight={(i) => setModal({ type: 'weight', product: { id: i.productId, name: i.name, price: i.price, soldBy: 'KG' }, itemKey: i.key })} />
 
             {/* Produtos sem código (pão, café, salgados) */}
-            <div className="shrink-0 mx-5 mb-3 rounded-2xl bg-white dark:bg-gray-800 shadow-sm">
-              <div className="flex gap-1.5 px-3 pt-3 overflow-x-auto">
+            <div className={`${mobileView === 'products' ? 'flex' : 'hidden'} md:flex flex-col flex-1 md:flex-none min-h-0 mx-3 md:mx-5 mb-3 rounded-2xl bg-white dark:bg-gray-800 shadow-sm`}>
+              <div className="shrink-0 flex gap-1.5 px-3 pt-3 overflow-x-auto">
                 {[{ id: 'all', name: 'Todos' }, ...gridCategories].map((c) => (
                   <button
                     key={c.id}
                     onClick={() => setCategory(c.id)}
-                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium ${
+                    className={`shrink-0 px-4 md:px-3 py-2 md:py-1.5 rounded-full text-sm md:text-xs font-medium ${
                       category === c.id ? 'bg-green-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
                     }`}
                   >
@@ -524,7 +564,7 @@ export default function Pdv() {
                   </button>
                 ))}
               </div>
-              <div className="grid grid-cols-5 xl:grid-cols-6 gap-2 p-3 max-h-[188px] [@media(max-height:820px)]:max-h-[126px] overflow-y-auto">
+              <div className="flex-1 md:flex-none content-start grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2 p-3 md:max-h-[188px] lg:[@media(max-height:820px)]:max-h-[126px] overflow-y-auto">
                 {gridProducts.map((p) => <ProductButton key={p.id} product={p} color={colorOf(p)} onClick={() => pickProduct(p)} />)}
                 {gridProducts.length === 0 && (
                   <div className="col-span-full py-4 text-center text-sm text-gray-500 dark:text-gray-400">
@@ -536,8 +576,8 @@ export default function Pdv() {
               </div>
             </div>
 
-            {/* Atalhos */}
-            <div className="shrink-0 flex flex-wrap gap-x-6 gap-y-1 px-5 py-2.5 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-400">
+            {/* Atalhos (só com teclado, no PC) */}
+            <div className="hidden lg:flex shrink-0 flex-wrap gap-x-6 gap-y-1 px-5 py-2.5 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-400">
               <Shortcut k="F2" label="Buscar" />
               <Shortcut k="F4" label="Cadastrar produto" />
               <Shortcut k="F6" label="Importar nota" />
@@ -550,17 +590,17 @@ export default function Pdv() {
           </section>
 
           {/* ---------------- Painel lateral ---------------- */}
-          <aside className="min-h-0 flex flex-col bg-white dark:bg-gray-800 border-l border-gray-200 dark:border-gray-700">
+          <aside className="hidden md:flex min-h-0 flex-col bg-white dark:bg-gray-800 border-l border-gray-200 dark:border-gray-700">
             {/* Último item lançado */}
-            <div className="p-6 border-b border-gray-200 dark:border-gray-700">
+            <div className="p-4 lg:p-6 border-b border-gray-200 dark:border-gray-700">
               <p className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">Último item</p>
               {lastItem ? (
                 <>
-                  <p className="mt-1 text-2xl font-semibold truncate">{lastItem.name}</p>
-                  <p className="text-gray-600 dark:text-gray-300">
+                  <p className="mt-1 text-xl lg:text-2xl font-semibold truncate">{lastItem.name}</p>
+                  <p className="text-sm lg:text-base text-gray-600 dark:text-gray-300">
                     {lastItem.soldBy === 'KG' ? kg(lastItem.qty) : `${lastItem.qty} un`} × {brl(lastItem.price)}{lastItem.soldBy === 'KG' ? '/kg' : ''}
                   </p>
-                  <p className="text-4xl font-bold text-green-700 dark:text-green-400 mt-2 tabular-nums">{brl(lastItem.total)}</p>
+                  <p className="text-3xl lg:text-4xl font-bold text-green-700 dark:text-green-400 mt-2 tabular-nums">{brl(lastItem.total)}</p>
                 </>
               ) : (
                 <p className="mt-1 text-gray-400">Nenhum item lançado</p>
@@ -570,14 +610,14 @@ export default function Pdv() {
             <div className="flex-1" />
 
             {/* Totais e cobrança */}
-            <div className="p-6 space-y-4">
+            <div className="p-4 lg:p-6 space-y-3 lg:space-y-4">
               <div className="space-y-1.5 text-sm text-gray-600 dark:text-gray-400">
                 <div className="flex justify-between"><span>Itens</span><span>{cart.length}</span></div>
                 <div className="flex justify-between"><span>Volumes</span><span>{volumes}</span></div>
               </div>
-              <div className="flex items-end justify-between pt-3 border-t border-gray-200 dark:border-gray-700">
-                <span className="text-xl font-medium text-gray-700 dark:text-gray-300">Total</span>
-                <span className="text-5xl font-bold tabular-nums">{brl(subtotal)}</span>
+              <div className="flex items-end justify-between gap-2 pt-3 border-t border-gray-200 dark:border-gray-700">
+                <span className="text-lg lg:text-xl font-medium text-gray-700 dark:text-gray-300">Total</span>
+                <span className="text-4xl lg:text-5xl font-bold tabular-nums">{brl(subtotal)}</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {PAYMENT_METHODS.map((m) => {
@@ -598,7 +638,7 @@ export default function Pdv() {
                 disabled={cart.length === 0}
                 className="w-full py-4 rounded-xl bg-green-600 hover:bg-green-700 disabled:bg-gray-300 dark:disabled:bg-gray-700 text-white text-2xl font-bold"
               >
-                Cobrar <span className="text-sm font-medium opacity-75">(F10)</span>
+                Cobrar <span className="hidden lg:inline text-sm font-medium opacity-75">(F10)</span>
               </button>
               <button
                 onClick={() => setCart([])}
@@ -609,6 +649,28 @@ export default function Pdv() {
               </button>
             </div>
           </aside>
+
+          {/* Celular: total e cobrança sempre à vista */}
+          <div className="md:hidden shrink-0 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.06)]">
+            {lastItem && (
+              <p className="text-sm text-gray-500 dark:text-gray-400 truncate mb-1">
+                Último: <b className="text-gray-800 dark:text-gray-100">{lastItem.name}</b> · {brl(lastItem.total)}
+              </p>
+            )}
+            <div className="flex items-center gap-3">
+              <div className="min-w-0">
+                <p className="text-sm text-gray-500 dark:text-gray-400">{cart.length} {cart.length === 1 ? 'item' : 'itens'}</p>
+                <p className="text-2xl font-bold tabular-nums leading-tight">{brl(subtotal)}</p>
+              </div>
+              <button
+                onClick={() => openPayment()}
+                disabled={cart.length === 0}
+                className="flex-1 py-3.5 rounded-xl bg-green-600 hover:bg-green-700 disabled:bg-gray-300 dark:disabled:bg-gray-700 text-white text-xl font-bold"
+              >
+                Cobrar
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -676,20 +738,20 @@ function SyncStatus({ online, pending, failed = 0, syncing, onSync }) {
   return (
     <button
       onClick={onSync}
-      className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium ${failed > 0 ? 'bg-red-500 text-white' : online ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-amber-400 text-amber-950'}`}
+      className={`flex items-center gap-1.5 md:gap-2 rounded-full px-2.5 md:px-3 py-1.5 text-xs font-medium ${failed > 0 ? 'bg-red-500 text-white' : online ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-amber-400 text-amber-950'}`}
       title={online
         ? (pending ? 'Enviar agora as vendas guardadas no aparelho' : 'Atualizar caixa e produtos')
         : 'Sem internet: as vendas ficam guardadas neste aparelho e são enviadas quando a conexão voltar'}
     >
       {online ? <FiCloud size={14} /> : <FiCloudOff size={14} />}
-      {online ? 'Online' : 'Offline'}
+      <span className="hidden md:inline">{online ? 'Online' : 'Offline'}</span>
       {pending > 0 && (
         <span className="flex items-center gap-1">
-          · {pending} {pending === 1 ? 'venda a enviar' : 'vendas a enviar'}
+          <span className="hidden md:inline">·</span> {pending} <span className="hidden md:inline">{pending === 1 ? 'venda a enviar' : 'vendas a enviar'}</span>
           {online && <FiRefreshCw size={12} className={syncing ? 'animate-spin' : ''} />}
         </span>
       )}
-      {failed > 0 && <span>· {failed} com erro</span>}
+      {failed > 0 && <span>· {failed} <span className="hidden md:inline">com erro</span><span className="md:hidden">!</span></span>}
     </button>
   )
 }
@@ -717,10 +779,10 @@ function ProductButton({ product, color, onClick }) {
   return (
     <button
       onClick={onClick}
-      className={`text-left rounded-lg border border-gray-200 dark:border-gray-700 border-l-4 ${color} px-3 py-2 hover:bg-green-50 dark:hover:bg-gray-700 hover:border-green-400`}
+      className={`text-left rounded-lg border border-gray-200 dark:border-gray-700 border-l-4 ${color} px-3 py-3 lg:py-2 min-h-[4rem] lg:min-h-0 hover:bg-green-50 dark:hover:bg-gray-700 hover:border-green-400 active:bg-green-100 dark:active:bg-gray-600`}
     >
-      <span className="block text-sm font-medium leading-tight truncate">{product.name}</span>
-      <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+      <span className="block text-base lg:text-sm font-medium leading-tight line-clamp-2 lg:truncate">{product.name}</span>
+      <span className="flex items-center gap-1 text-sm lg:text-xs text-gray-500 dark:text-gray-400 mt-1 lg:mt-0.5">
         {brl(product.price)}{product.soldBy === 'KG' ? '/kg' : ''}
         {product.soldBy === 'KG' && <LuScale size={12} />}
       </span>
@@ -738,30 +800,51 @@ function QtyControl({ item, onQty, onWeight }) {
   }
   return (
     <div className="flex items-center gap-1">
-      <button onClick={() => onQty(item.key, -1)} className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 flex items-center justify-center" aria-label="Diminuir"><FiMinus size={15} /></button>
+      <button onClick={() => onQty(item.key, -1)} className="w-10 h-10 lg:w-8 lg:h-8 rounded-lg bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 flex items-center justify-center" aria-label="Diminuir"><FiMinus size={15} /></button>
       <span className="w-9 text-center font-semibold tabular-nums">{item.qty}</span>
-      <button onClick={() => onQty(item.key, 1)} className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 flex items-center justify-center" aria-label="Aumentar"><FiPlus size={15} /></button>
+      <button onClick={() => onQty(item.key, 1)} className="w-10 h-10 lg:w-8 lg:h-8 rounded-lg bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 flex items-center justify-center" aria-label="Aumentar"><FiPlus size={15} /></button>
     </div>
   )
 }
 
-function CartTable({ cart, lastKey, onQty, onRemove, onWeight }) {
+function CartTable({ cart, lastKey, onQty, onRemove, onWeight, visibleOnMobile }) {
   const endRef = useRef(null)
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'nearest' }) }, [cart.length])
+  const show = visibleOnMobile ? 'flex' : 'hidden'
 
   if (cart.length === 0) {
     return (
-      <div className="flex-1 min-h-0 mx-5 mb-3 rounded-2xl bg-white dark:bg-gray-800 shadow-sm flex flex-col items-center justify-center gap-3 text-gray-400">
-        <LuScanBarcode size={64} />
+      <div className={`${show} md:flex flex-1 min-h-0 mx-3 md:mx-5 mb-3 rounded-2xl bg-white dark:bg-gray-800 shadow-sm flex-col items-center justify-center gap-3 text-gray-400 p-6 text-center`}>
+        <LuScanBarcode size={56} />
         <p className="text-xl">Bipe o primeiro produto</p>
-        <p className="text-sm">ou escolha um produto sem código abaixo</p>
+        <p className="text-sm">ou escolha um produto sem código {visibleOnMobile ? 'na aba Produtos' : 'abaixo'}</p>
       </div>
     )
   }
 
   return (
-    <div className="flex-1 min-h-0 mx-5 mb-3 rounded-2xl bg-white dark:bg-gray-800 shadow-sm overflow-y-auto">
-      <table className="w-full text-sm">
+    <div className={`${show} md:block flex-col flex-1 min-h-0 mx-3 md:mx-5 mb-3 rounded-2xl bg-white dark:bg-gray-800 shadow-sm overflow-y-auto`}>
+      {/* Celular e tablet: cartões */}
+      <ul className="lg:hidden divide-y divide-gray-100 dark:divide-gray-700">
+        {cart.map((item) => (
+          <li key={item.key} className={`p-3 ${item.key === lastKey ? 'bg-green-100 dark:bg-green-900/40' : ''}`}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-medium text-base leading-tight">{item.name}</p>
+                <p className="text-sm text-gray-500 dark:text-gray-400 tabular-nums">{brl(item.price)}{item.soldBy === 'KG' ? '/kg' : ' cada'}</p>
+              </div>
+              <p className="text-lg font-bold tabular-nums shrink-0">{brl(item.total)}</p>
+            </div>
+            <div className="mt-2 flex items-center justify-between">
+              <QtyControl item={item} onQty={onQty} onWeight={onWeight} />
+              <button onClick={() => onRemove(item.key)} className="flex items-center gap-1.5 px-3 py-2 text-sm text-gray-500 hover:text-red-600" aria-label={`Remover ${item.name}`}><FiTrash2 size={16} /> Remover</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {/* PC: tabela */}
+      <table className="hidden lg:table w-full text-sm">
         <thead className="sticky top-0 z-10 bg-gray-50 dark:bg-gray-900 text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wide">
           <tr>
             <th className="text-left font-medium px-5 py-3 w-14">#</th>

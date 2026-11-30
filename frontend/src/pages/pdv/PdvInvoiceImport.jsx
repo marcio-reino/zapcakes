@@ -245,10 +245,11 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
   // ---------------- Tela ----------------
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 animate-fadeIn">
-      <header className="shrink-0 flex items-center gap-4 bg-green-700 dark:bg-gray-800 text-white px-5 h-14">
+      <header className="shrink-0 flex items-center gap-3 md:gap-4 bg-green-700 dark:bg-gray-800 text-white px-3 md:px-5 h-14">
         <LuScanBarcode size={22} />
-        <h1 className="text-lg font-semibold">Importar nota fiscal de entrada</h1>
-        <ol className="flex items-center gap-2 ml-6 text-sm">
+        <h1 className="text-base md:text-lg font-semibold truncate">Importar nota<span className="hidden sm:inline"> fiscal de entrada</span></h1>
+        <span className="md:hidden text-sm text-green-100 shrink-0">Etapa {step} de 3</span>
+        <ol className="hidden md:flex items-center gap-2 ml-6 text-sm">
           {['Nota', 'Itens', 'Datas e pagamento'].map((label, idx) => (
             <li key={label} className={`flex items-center gap-2 px-3 py-1 rounded-full ${step === idx + 1 ? 'bg-white text-green-800 font-semibold' : step > idx + 1 ? 'bg-white/20' : 'text-green-100/70'}`}>
               <span className="tabular-nums">{idx + 1}</span> {label}
@@ -256,7 +257,7 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
           ))}
         </ol>
         <div className="flex-1" />
-        {supplierLabel && step > 1 && <span className="text-sm text-green-100 truncate max-w-[22rem]">{supplierLabel}</span>}
+        {supplierLabel && step > 1 && <span className="hidden lg:inline text-sm text-green-100 truncate max-w-[22rem]">{supplierLabel}</span>}
         <button onClick={requestClose} className="p-2 -mr-2 rounded-lg hover:bg-white/10" aria-label="Fechar importação"><FiX size={22} /></button>
       </header>
 
@@ -264,11 +265,11 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
         {posted ? (
           <PostedScreen posted={posted} items={items} onAnother={() => { setPosted(null); setStep(1); setKeyInfo(null); setKeyInput(''); setItems([]); setNota(null); setMode(null); setInstallments([]); setTimeout(() => keyRef.current?.focus(), 50) }} onClose={onClose} />
         ) : step === 1 ? (
-          <div className="max-w-3xl mx-auto p-6 space-y-5">
-            <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-sm p-6">
+          <div className="max-w-3xl mx-auto p-3 md:p-6 space-y-4 md:space-y-5">
+            <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-sm p-4 md:p-6">
               <label htmlFor="pdv-nf-key" className="block font-semibold mb-1">Chave de acesso da nota</label>
               <p className="text-sm text-gray-500 dark:text-gray-400 mb-3">Bipe o código de barras da DANFE com o leitor, leia pela câmera ou digite os 44 números.</p>
-              <form onSubmit={(e) => { e.preventDefault(); readKey() }} className="flex gap-3">
+              <form onSubmit={(e) => { e.preventDefault(); readKey() }} className="flex flex-col sm:flex-row gap-2 sm:gap-3">
                 <input
                   id="pdv-nf-key"
                   ref={keyRef}
@@ -280,12 +281,14 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
                   }}
                   inputMode="numeric"
                   placeholder="0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000"
-                  className="flex-1 px-4 py-3.5 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-900 text-lg tabular-nums tracking-wide focus:outline-none focus:ring-4 focus:ring-green-600/20"
+                  className="flex-1 min-w-0 px-4 py-3.5 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-900 text-base md:text-lg tabular-nums tracking-wide focus:outline-none focus:ring-4 focus:ring-green-600/20"
                 />
-                <button type="button" onClick={() => setScanning(true)} className="shrink-0 flex items-center gap-2 px-5 rounded-xl bg-gray-900 dark:bg-gray-700 text-white" title="Ler pela câmera">
+                <div className="flex gap-2 sm:contents">
+                <button type="button" onClick={() => setScanning(true)} className="flex-1 sm:flex-none shrink-0 flex items-center justify-center gap-2 px-5 py-3 sm:py-0 rounded-xl bg-gray-900 dark:bg-gray-700 text-white" title="Ler pela câmera">
                   <FiCamera size={20} /> Câmera
                 </button>
-                <button type="submit" disabled={busy} className="shrink-0 px-5 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">Ler</button>
+                <button type="submit" disabled={busy} className="flex-1 sm:flex-none shrink-0 px-5 py-3 sm:py-0 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">Ler</button>
+                </div>
               </form>
 
               {keyInfo && (
@@ -309,7 +312,7 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
               )}
             </section>
 
-            <section className="grid grid-cols-3 gap-4">
+            <section className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
               <OptionCard
                 icon={FiDownloadCloud}
                 title="Baixar a nota"
@@ -336,13 +339,13 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
             {busy && <p className="text-center text-sm text-gray-500">Lendo…</p>}
           </div>
         ) : step === 2 ? (
-          <div className="max-w-6xl mx-auto p-6 space-y-4">
+          <div className="max-w-6xl mx-auto p-3 md:p-6 space-y-4">
             <NoteHeader mode={mode} nota={nota} keyInfo={keyInfo} manual={manual} setManual={setManual} />
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold">{items.length} {items.length === 1 ? 'item' : 'itens'} · {brl(productsTotal)}</h2>
               <div className="flex items-center gap-2 text-sm">
-                <span className="text-gray-500">Todos os itens para:</span>
+                <span className="hidden sm:inline text-gray-500">Todos os itens para:</span>
                 {[['PRODUCT', 'Produtos'], ['MATERIAL', 'Insumos']].map(([t, l]) => (
                   <button key={t} type="button" onClick={() => setItems((list) => list.map((i) => ({ ...i, target: t })))} className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-white dark:hover:bg-gray-800">{l}</button>
                 ))}
@@ -372,8 +375,8 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
             )}
           </div>
         ) : (
-          <div className="max-w-3xl mx-auto p-6 space-y-5">
-            <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-sm p-6 grid grid-cols-3 gap-4">
+          <div className="max-w-3xl mx-auto p-3 md:p-6 space-y-4 md:space-y-5">
+            <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-sm p-4 md:p-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <span className="block text-sm text-gray-500 dark:text-gray-400 mb-1">Data de emissão</span>
                 {mode === 'XML'
@@ -392,8 +395,8 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
               </div>
             </section>
 
-            <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-sm p-6 space-y-4">
-              <div className="flex items-center justify-between">
+            <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-sm p-4 md:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-lg font-semibold">Pagamento</h2>
                   <p className="text-sm text-gray-500 dark:text-gray-400">
@@ -410,7 +413,7 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
                 <>
                   <div className="space-y-2">
                     {installments.map((p, idx) => (
-                      <div key={idx} className="grid grid-cols-[3rem_1fr_1fr_2.5rem] items-center gap-3">
+                      <div key={idx} className="grid grid-cols-[1.75rem_1fr_1fr_2rem] sm:grid-cols-[3rem_1fr_1fr_2.5rem] items-center gap-2 sm:gap-3">
                         <span className="text-sm text-gray-500 tabular-nums">{idx + 1}ª</span>
                         <input type="date" aria-label={`Vencimento da parcela ${idx + 1}`} value={p.dueDate} onChange={(e) => setInstallments((l) => l.map((x, j) => (j === idx ? { ...x, dueDate: e.target.value } : x)))} className={`px-3 py-2.5 rounded-xl border bg-white dark:bg-gray-900 ${p.dueDate ? 'border-gray-300 dark:border-gray-600' : 'border-amber-500'}`} />
                         <div className="relative">
@@ -421,7 +424,7 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
                       </div>
                     ))}
                   </div>
-                  <div className="flex items-center justify-between text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                     <button type="button" onClick={() => setInstallments((l) => [...l, { number: '', dueDate: '', amount: toMoneyText(Math.max(0, round2(totalValue - installmentsSum))) }])} className="flex items-center gap-1.5 text-green-700 dark:text-green-400 font-medium">
                       <FiPlus /> Parcela
                     </button>
@@ -440,13 +443,13 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
       </div>
 
       {!posted && step > 1 && (
-        <footer className="shrink-0 flex items-center justify-between gap-3 px-6 py-4 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700">
+        <footer className="shrink-0 flex items-center justify-between gap-3 px-3 md:px-6 py-3 md:py-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700">
           <button type="button" onClick={() => setStep(step - 1)} className="flex items-center gap-2 px-5 py-3 rounded-xl border border-gray-300 dark:border-gray-600 font-medium">
             <FiArrowLeft /> Voltar
           </button>
           {step === 2 ? (
             <div className="flex items-center gap-4">
-              {pendingCount > 0 && <span className="text-sm text-amber-600 font-medium">{pendingCount} {pendingCount === 1 ? 'item precisa' : 'itens precisam'} de atenção</span>}
+              {pendingCount > 0 && <span className="hidden sm:inline text-sm text-amber-600 font-medium">{pendingCount} {pendingCount === 1 ? 'item precisa' : 'itens precisam'} de atenção</span>}
               <button type="button" onClick={goToPayment} className="px-8 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold">Continuar</button>
             </div>
           ) : (
@@ -490,7 +493,7 @@ function OptionCard({ icon: Icon, title, text, badge, disabled, onClick }) {
 function NoteHeader({ mode, nota, keyInfo, manual, setManual }) {
   if (mode === 'XML' && nota) {
     return (
-      <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-sm px-6 py-4 flex flex-wrap gap-x-8 gap-y-1 text-sm">
+      <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-sm px-4 md:px-6 py-3 md:py-4 flex flex-wrap gap-x-8 gap-y-1 text-sm">
         <span><span className="text-gray-500">Fornecedor</span> <b>{nota.supplier.name}</b> · {fmtDoc(nota.supplier.document)}</span>
         <span><span className="text-gray-500">Nota</span> <b>{nota.number}</b> · série {nota.series}</span>
         <span><span className="text-gray-500">Emissão</span> <b>{ymdToBr(nota.issuedAt)}</b></span>
@@ -498,10 +501,10 @@ function NoteHeader({ mode, nota, keyInfo, manual, setManual }) {
       </section>
     )
   }
-  const input = 'w-full px-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900'
+  const input = 'w-full px-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-base md:text-sm'
   return (
-    <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-sm p-5 grid grid-cols-[2fr_1.2fr_1fr_0.6fr] gap-3">
-      <label className="text-sm">
+    <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-sm p-4 md:p-5 grid grid-cols-2 md:grid-cols-[2fr_1.2fr_1fr_0.6fr] gap-3">
+      <label className="text-sm col-span-2 md:col-span-1">
         <span className="block text-gray-500 mb-1">Fornecedor</span>
         <input value={manual.supplierName} onChange={(e) => setManual((m) => ({ ...m, supplierName: e.target.value }))} className={input} placeholder="Nome do fornecedor" />
       </label>
@@ -526,7 +529,7 @@ function ItemCard({ item: i, index, mode, problem, options, total, setItem, setN
   const qty = parseQty(i.quantity)
   const stockQty = qty * factor
   const unitCost = stockQty > 0 ? total / stockQty : 0
-  const input = 'px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm'
+  const input = 'px-3 py-2.5 md:py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-base md:text-sm min-w-0'
   const linkedProduct = i.productId !== 'new' ? options.products.find((p) => String(p.id) === i.productId) : null
   const stockUnit = i.target === 'PRODUCT' ? ((linkedProduct?.soldBy || i.newProduct.soldBy) === 'KG' ? 'kg' : 'un') : 'un'
 
@@ -534,10 +537,10 @@ function ItemCard({ item: i, index, mode, problem, options, total, setItem, setN
     <article className={`rounded-2xl bg-white dark:bg-gray-800 shadow-sm p-4 border-l-4 ${problem ? 'border-amber-500' : i.target === 'IGNORED' ? 'border-gray-300' : 'border-green-600'}`}>
       {/* Linha 1: o que veio na nota */}
       <div className="flex items-start gap-4">
-        <span className="text-sm text-gray-400 tabular-nums pt-1 w-6">{String(index + 1).padStart(2, '0')}</span>
+        <span className="hidden sm:inline text-sm text-gray-400 tabular-nums pt-1 w-6">{String(index + 1).padStart(2, '0')}</span>
         {mode === 'MANUAL' ? (
-          <div className="flex-1 grid grid-cols-[2.4fr_1fr_1.2fr_0.8fr_0.7fr_1fr] gap-2">
-            <input aria-label="Descrição" value={i.description} onChange={(e) => setItem(i.row, { description: e.target.value, newProduct: { ...i.newProduct, name: e.target.value }, newMaterial: { ...i.newMaterial, name: e.target.value } })} className={input} placeholder="Descrição na nota" />
+          <div className="flex-1 min-w-0 grid grid-cols-2 lg:grid-cols-[2.4fr_1fr_1.2fr_0.8fr_0.7fr_1fr] gap-2">
+            <input aria-label="Descrição" value={i.description} onChange={(e) => setItem(i.row, { description: e.target.value, newProduct: { ...i.newProduct, name: e.target.value }, newMaterial: { ...i.newMaterial, name: e.target.value } })} className={`${input} col-span-2 lg:col-span-1`} placeholder="Descrição na nota" />
             <input aria-label="Código no fornecedor" value={i.supplierCode} onChange={(e) => setItem(i.row, { supplierCode: e.target.value })} className={input} placeholder="Cód. fornecedor" />
             <input aria-label="Código de barras" value={i.gtin} onChange={(e) => setItem(i.row, { gtin: e.target.value.replace(/\s/g, ''), newProduct: { ...i.newProduct, barcode: e.target.value.replace(/\s/g, '') } })} className={input} placeholder="EAN (opcional)" />
             <input aria-label="Quantidade" inputMode="decimal" value={i.quantity} onChange={(e) => setItem(i.row, { quantity: e.target.value.replace(/[^\d,.]/g, '') })} className={input} placeholder="Qtd" />
@@ -563,7 +566,7 @@ function ItemCard({ item: i, index, mode, problem, options, total, setItem, setN
       </div>
 
       {/* Linha 2: destino e vínculo */}
-      <div className="mt-3 pl-10 flex flex-wrap items-start gap-3">
+      <div className="mt-3 sm:pl-10 flex flex-wrap items-start gap-2 md:gap-3">
         <div className="flex rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden text-sm" role="radiogroup" aria-label="Destino do item">
           {[['PRODUCT', 'Produto (revenda)'], ['MATERIAL', 'Insumo'], ['IGNORED', 'Ignorar']].map(([t, l]) => (
             <button key={t} type="button" role="radio" aria-checked={i.target === t} onClick={() => setItem(i.row, { target: t })}
@@ -573,13 +576,13 @@ function ItemCard({ item: i, index, mode, problem, options, total, setItem, setN
 
         {i.target === 'PRODUCT' && (
           <div className="flex flex-wrap items-center gap-2">
-            <select aria-label="Produto" value={i.productId} onChange={(e) => setItem(i.row, { productId: e.target.value })} className={`${input} max-w-[18rem]`}>
+            <select aria-label="Produto" value={i.productId} onChange={(e) => setItem(i.row, { productId: e.target.value })} className={`${input} w-full sm:w-auto sm:max-w-[18rem]`}>
               <option value="new">+ Criar produto novo</option>
               {options.products.map((p) => <option key={p.id} value={p.id}>{p.name}{p.active ? '' : ' (inativo)'}</option>)}
             </select>
             {i.productId === 'new' && (
               <>
-                <input aria-label="Nome do produto novo" value={i.newProduct.name} onChange={(e) => setNested(i.row, 'newProduct', { name: e.target.value })} className={`${input} w-56`} placeholder="Nome no PDV" />
+                <input aria-label="Nome do produto novo" value={i.newProduct.name} onChange={(e) => setNested(i.row, 'newProduct', { name: e.target.value })} className={`${input} w-full sm:w-56`} placeholder="Nome no PDV" />
                 <select aria-label="Categoria" value={i.newProduct.categoryId} onChange={(e) => setNested(i.row, 'newProduct', { categoryId: e.target.value })} className={input}>
                   <option value="">Categoria…</option>
                   {options.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -599,13 +602,13 @@ function ItemCard({ item: i, index, mode, problem, options, total, setItem, setN
 
         {i.target === 'MATERIAL' && (
           <div className="flex flex-wrap items-center gap-2">
-            <select aria-label="Insumo" value={i.materialId} onChange={(e) => setItem(i.row, { materialId: e.target.value })} className={`${input} max-w-[18rem]`}>
+            <select aria-label="Insumo" value={i.materialId} onChange={(e) => setItem(i.row, { materialId: e.target.value })} className={`${input} w-full sm:w-auto sm:max-w-[18rem]`}>
               <option value="new">+ Criar insumo novo</option>
               {options.materials.map((m) => <option key={m.id} value={m.id}>{m.name}{m.unit ? ` (${m.unit})` : ''}</option>)}
             </select>
             {i.materialId === 'new' && (
               <>
-                <input aria-label="Nome do insumo novo" value={i.newMaterial.name} onChange={(e) => setNested(i.row, 'newMaterial', { name: e.target.value })} className={`${input} w-56`} placeholder="Nome do insumo" />
+                <input aria-label="Nome do insumo novo" value={i.newMaterial.name} onChange={(e) => setNested(i.row, 'newMaterial', { name: e.target.value })} className={`${input} w-full sm:w-56`} placeholder="Nome do insumo" />
                 <input aria-label="Unidade do insumo" value={i.newMaterial.unit} onChange={(e) => setNested(i.row, 'newMaterial', { unit: e.target.value })} className={`${input} w-28`} placeholder="Ex.: 5kg" />
               </>
             )}
@@ -613,7 +616,7 @@ function ItemCard({ item: i, index, mode, problem, options, total, setItem, setN
         )}
 
         {i.target && i.target !== 'IGNORED' && (
-          <div className="ml-auto flex items-center gap-3 text-sm">
+          <div className="w-full lg:w-auto lg:ml-auto flex flex-wrap items-center gap-3 text-sm">
             <label className="flex items-center gap-2">
               <span className="text-gray-500">Unid. por {i.unit || 'UN'}</span>
               <input aria-label="Unidades por embalagem" inputMode="decimal" value={i.conversionFactor} onChange={(e) => setItem(i.row, { conversionFactor: e.target.value.replace(/[^\d,.]/g, '') })} className={`${input} w-20 text-right`} />
@@ -625,7 +628,7 @@ function ItemCard({ item: i, index, mode, problem, options, total, setItem, setN
         )}
       </div>
 
-      <div className="mt-2 pl-10 flex items-center gap-4 text-xs">
+      <div className="mt-2 sm:pl-10 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {i.match && (
           <span className="inline-flex items-center gap-1 text-green-700 dark:text-green-400">
             <FiLink size={12} /> Reconhecido {i.match.by === 'SUPPLIER_CODE' ? 'pelo código do fornecedor' : 'pelo código de barras'}
@@ -648,7 +651,7 @@ function Summary({ items }) {
   const newProducts = count((i) => i.target === 'PRODUCT' && i.productId === 'new')
   const newMaterials = count((i) => i.target === 'MATERIAL' && i.materialId === 'new')
   return (
-    <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-sm p-6 text-sm grid grid-cols-3 gap-4">
+    <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-sm p-4 md:p-6 text-sm grid grid-cols-3 gap-4">
       <div><p className="text-gray-500">Produtos de revenda</p><p className="text-2xl font-bold">{count((i) => i.target === 'PRODUCT')}</p>{newProducts > 0 && <p className="text-gray-500">{newProducts} novos</p>}</div>
       <div><p className="text-gray-500">Insumos</p><p className="text-2xl font-bold">{count((i) => i.target === 'MATERIAL')}</p>{newMaterials > 0 && <p className="text-gray-500">{newMaterials} novos</p>}</div>
       <div><p className="text-gray-500">Ignorados</p><p className="text-2xl font-bold">{count((i) => i.target === 'IGNORED')}</p></div>

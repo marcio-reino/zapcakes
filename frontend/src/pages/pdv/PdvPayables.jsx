@@ -69,14 +69,16 @@ export function PayablesBadge({ summary, onClick }) {
   const { overdue, dueToday, dueSoon } = summary
   let tone = null
   let text = ''
-  if (overdue.count) { tone = 'bg-red-500 text-white'; text = `${plural(overdue.count, 'conta vencida', 'contas vencidas')} · ${brl(overdue.amount)}` }
-  else if (dueToday.count) { tone = 'bg-amber-400 text-amber-950'; text = `${plural(dueToday.count, 'conta vence', 'contas vencem')} hoje · ${brl(dueToday.amount)}` }
-  else if (dueSoon.count) { tone = 'bg-white/15 text-white'; text = `${plural(dueSoon.count, 'conta vence', 'contas vencem')} em até ${summary.soonDays} dias` }
+  let count = 0
+  if (overdue.count) { tone = 'bg-red-500 text-white'; count = overdue.count; text = `${plural(overdue.count, 'conta vencida', 'contas vencidas')} · ${brl(overdue.amount)}` }
+  else if (dueToday.count) { tone = 'bg-amber-400 text-amber-950'; count = dueToday.count; text = `${plural(dueToday.count, 'conta vence', 'contas vencem')} hoje · ${brl(dueToday.amount)}` }
+  else if (dueSoon.count) { tone = 'bg-white/15 text-white'; count = dueSoon.count; text = `${plural(dueSoon.count, 'conta vence', 'contas vencem')} em até ${summary.soonDays} dias` }
   if (!tone) return null
   const Icon = overdue.count ? FiAlertTriangle : FiClock
+  // Celular e tablet: só o ícone e a quantidade
   return (
-    <button onClick={onClick} className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${tone} hover:opacity-90`} title="Ver contas a pagar">
-      <Icon size={14} /> {text}
+    <button onClick={onClick} className={`flex items-center gap-1.5 lg:gap-2 rounded-full px-2.5 lg:px-3 py-1.5 text-xs font-semibold ${tone} hover:opacity-90`} title={`Contas a pagar: ${text}`} aria-label={`Contas a pagar: ${text}`}>
+      <Icon size={14} /> <span className="hidden lg:inline">{text}</span><span className="lg:hidden tabular-nums">{count}</span>
     </button>
   )
 }
