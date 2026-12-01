@@ -665,7 +665,7 @@ export default function Pdv() {
               <button
                 onClick={() => setCart([])}
                 disabled={cart.length === 0}
-                className="w-full py-2.5 rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-sm font-medium text-gray-600 dark:text-gray-200 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-40 disabled:hover:bg-gray-100 disabled:hover:text-gray-600"
+                className="w-full py-4 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-2xl font-bold text-gray-600 dark:text-gray-200 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-40 disabled:hover:bg-gray-100 disabled:hover:text-gray-600"
               >
                 Cancelar venda
               </button>
