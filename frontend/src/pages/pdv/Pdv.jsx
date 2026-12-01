@@ -612,9 +612,10 @@ export default function Pdv() {
           </section>
 
           {/* ---------------- Painel lateral ---------------- */}
-          <aside className="hidden md:flex min-h-0 flex-col bg-white dark:bg-gray-800 border-l border-gray-200 dark:border-gray-700">
+          {/* Em telas baixas (notebook) fica mais compacto e, se ainda faltar altura, rola */}
+          <aside className="hidden md:flex min-h-0 flex-col overflow-y-auto bg-white dark:bg-gray-800 border-l border-gray-200 dark:border-gray-700">
             {/* Último item lançado */}
-            <div className="p-4 lg:p-6 border-b border-gray-200 dark:border-gray-700">
+            <div className="p-4 lg:p-6 [@media(max-height:760px)]:lg:p-4 border-b border-gray-200 dark:border-gray-700">
               <p className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">Último item</p>
               {lastItem ? (
                 <>
@@ -622,7 +623,7 @@ export default function Pdv() {
                   <p className="text-sm lg:text-base text-gray-600 dark:text-gray-300">
                     {lastItem.soldBy === 'KG' ? kg(lastItem.qty) : `${lastItem.qty} un`} × {brl(lastItem.price)}{lastItem.soldBy === 'KG' ? '/kg' : ''}
                   </p>
-                  <p className="text-3xl lg:text-4xl font-bold text-green-700 dark:text-green-400 mt-2 tabular-nums">{brl(lastItem.total)}</p>
+                  <p className="text-3xl lg:text-4xl [@media(max-height:760px)]:lg:text-3xl font-bold text-green-700 dark:text-green-400 mt-2 [@media(max-height:760px)]:mt-1 tabular-nums">{brl(lastItem.total)}</p>
                 </>
               ) : (
                 <p className="mt-1 text-gray-400">Nenhum item lançado</p>
@@ -632,14 +633,14 @@ export default function Pdv() {
             <div className="flex-1" />
 
             {/* Totais e cobrança */}
-            <div className="p-4 lg:p-6 space-y-3 lg:space-y-4">
-              <div className="space-y-1.5 text-sm text-gray-600 dark:text-gray-400">
+            <div className="p-4 lg:p-6 space-y-3 lg:space-y-4 [@media(max-height:760px)]:lg:p-4 [@media(max-height:760px)]:lg:space-y-2.5">
+              <div className="space-y-1.5 [@media(max-height:760px)]:space-y-0.5 text-sm text-gray-600 dark:text-gray-400">
                 <div className="flex justify-between"><span>Itens</span><span>{cart.length}</span></div>
                 <div className="flex justify-between"><span>Volumes</span><span>{volumes}</span></div>
               </div>
               <div className="flex items-end justify-between gap-2 pt-3 border-t border-gray-200 dark:border-gray-700">
                 <span className="text-lg lg:text-xl font-medium text-gray-700 dark:text-gray-300">Total</span>
-                <span className="text-4xl lg:text-5xl font-bold tabular-nums">{brl(subtotal)}</span>
+                <span className="text-4xl lg:text-5xl [@media(max-height:760px)]:lg:text-4xl font-bold tabular-nums">{brl(subtotal)}</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {PAYMENT_METHODS.map((m) => {
@@ -648,7 +649,7 @@ export default function Pdv() {
                     <button
                       key={m.id}
                       onClick={() => openPayment(m.id)}
-                      className="flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-gray-200 dark:border-gray-700 hover:border-green-600 hover:bg-green-50 dark:hover:bg-gray-700 font-medium"
+                      className="flex items-center justify-center gap-2 py-3 [@media(max-height:760px)]:py-2 rounded-xl border-2 border-gray-200 dark:border-gray-700 hover:border-green-600 hover:bg-green-50 dark:hover:bg-gray-700 font-medium"
                     >
                       <Icon size={20} className="text-gray-500 dark:text-gray-400" /> {m.short}
                     </button>
@@ -658,14 +659,14 @@ export default function Pdv() {
               <button
                 onClick={() => openPayment()}
                 disabled={cart.length === 0}
-                className="w-full py-4 rounded-xl bg-green-600 hover:bg-green-700 disabled:bg-gray-300 dark:disabled:bg-gray-700 text-white text-2xl font-bold"
+                className="w-full py-4 [@media(max-height:760px)]:py-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:bg-gray-300 dark:disabled:bg-gray-700 text-white text-2xl font-bold"
               >
                 Cobrar <span className="hidden lg:inline text-sm font-medium opacity-75">(F10)</span>
               </button>
               <button
                 onClick={() => setCart([])}
                 disabled={cart.length === 0}
-                className="w-full py-4 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-2xl font-bold text-gray-600 dark:text-gray-200 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-40 disabled:hover:bg-gray-100 disabled:hover:text-gray-600"
+                className="w-full py-4 [@media(max-height:760px)]:py-3 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-2xl font-bold text-gray-600 dark:text-gray-200 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-40 disabled:hover:bg-gray-100 disabled:hover:text-gray-600"
               >
                 Cancelar venda
               </button>
