@@ -369,7 +369,7 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
             <NoteHeader mode={mode} nota={nota} keyInfo={keyInfo} manual={manual} setManual={setManual} />
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold">{items.length} {items.length === 1 ? 'item' : 'itens'} · {brl(productsTotal)}</h2>
+              <h2 className="text-lg font-semibold">{items.length} {items.length === 1 ? 'item' : 'itens'}</h2>
               <div className="flex items-center gap-2 text-sm">
                 <span className="hidden sm:inline text-gray-500">Todos os itens para:</span>
                 {[['PRODUCT', 'Produtos'], ['MATERIAL', 'Insumos']].map(([t, l]) => (
@@ -399,6 +399,17 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
                 <FiPlus /> Adicionar item
               </button>
             )}
+
+            {/* Total logo abaixo dos itens, em destaque */}
+            <div className="flex flex-col items-end gap-1 px-1 pt-1 pb-2">
+              <span className="text-sm text-gray-500 dark:text-gray-400">Total dos produtos</span>
+              <span className="text-3xl md:text-4xl font-bold tabular-nums text-gray-900 dark:text-white">{brl(productsTotal)}</span>
+              {mode === 'XML' && parseNum(totalInvoice) > 0 && Math.abs(parseNum(totalInvoice) - productsTotal) >= 0.01 && (
+                <span className="text-sm text-gray-500 dark:text-gray-400">
+                  Total da nota (com frete, impostos e descontos): <b className="text-gray-700 dark:text-gray-200 tabular-nums">{brl(parseNum(totalInvoice))}</b>
+                </span>
+              )}
+            </div>
           </div>
         ) : (
           <div className="max-w-3xl mx-auto p-3 md:p-6 space-y-4 md:space-y-5">
