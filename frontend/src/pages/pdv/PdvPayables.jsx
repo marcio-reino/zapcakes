@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import { FiX, FiAlertTriangle, FiClock, FiCheckCircle, FiEdit2, FiRotateCcw } from 'react-icons/fi'
 import api from '../../services/api.js'
+import DatePicker from '../../components/DatePicker.jsx'
 import { brl } from './pdvUtils.js'
 
 // Contas a pagar das notas de entrada: aviso no topo do PDV + painel para pagar, ajustar e desfazer
@@ -229,7 +230,7 @@ function PayableRow({ p, border, action, busy, onStartPay, onStartEdit, onChange
       {action?.type === 'pay' && (
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2 rounded-lg bg-green-50 dark:bg-green-900/20 p-3">
           <label className="text-sm flex items-center gap-2">Pago em
-            <input type="date" value={action.paidAt} max={todayYmd()} onChange={(e) => onChange({ paidAt: e.target.value })} className={input} aria-label="Data do pagamento" />
+            <DatePicker value={action.paidAt} max={todayYmd()} onChange={(v) => onChange({ paidAt: v })} placeholder="Data" ariaLabel="Data do pagamento" className="!py-1.5 !min-w-[150px]" />
           </label>
           <button onClick={onCancel} className="px-3 py-1.5 text-sm">Cancelar</button>
           <button disabled={busy || !action.paidAt} onClick={onPay} className="px-4 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-sm font-semibold">Confirmar pagamento</button>
@@ -239,7 +240,7 @@ function PayableRow({ p, border, action, busy, onStartPay, onStartEdit, onChange
       {action?.type === 'edit' && (
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2 rounded-lg bg-gray-50 dark:bg-gray-900/50 p-3">
           <label className="text-sm flex items-center gap-2">Vencimento
-            <input type="date" value={action.dueDate} onChange={(e) => onChange({ dueDate: e.target.value })} className={input} aria-label="Novo vencimento" />
+            <DatePicker value={action.dueDate} onChange={(v) => onChange({ dueDate: v })} placeholder="Data" ariaLabel="Novo vencimento" className="!py-1.5 !min-w-[150px]" />
           </label>
           <label className="text-sm flex items-center gap-2">Valor
             <input inputMode="numeric" value={action.amount} onChange={(e) => onChange({ amount: moneyMask(e.target.value) })} className={`${input} w-28`} aria-label="Novo valor" />

@@ -25,7 +25,8 @@ function parseDate(str) {
   return { year: y, month: m - 1, day: d }
 }
 
-export default function DatePicker({ value, onChange, placeholder = 'Selecionar data', className = '', id, ariaLabel }) {
+// `max` (opcional, 'AAAA-MM-DD'): dias depois dele ficam desativados
+export default function DatePicker({ value, onChange, placeholder = 'Selecionar data', className = '', id, ariaLabel, max }) {
   const [open, setOpen] = useState(false)
   const parsed = parseDate(value)
   const today = new Date()
@@ -154,14 +155,18 @@ export default function DatePicker({ value, onChange, placeholder = 'Selecionar 
               const dateStr = formatDate(viewYear, viewMonth, day)
               const isSelected = value === dateStr
               const isToday = dateStr === todayStr
+              const isBlocked = !!max && dateStr > max
 
               return (
                 <button
                   key={day}
                   type="button"
+                  disabled={isBlocked}
                   onClick={() => selectDay(day)}
                   className={`relative h-9 w-full rounded-lg text-sm font-medium transition-all
-                    ${isSelected
+                    ${isBlocked
+                      ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+                      : isSelected
                       ? 'bg-pink-500 text-white shadow-sm shadow-pink-500/30'
                       : isToday
                         ? 'bg-pink-50 dark:bg-pink-900/20 text-pink-600 dark:text-pink-400 hover:bg-pink-100 dark:hover:bg-pink-900/30'
