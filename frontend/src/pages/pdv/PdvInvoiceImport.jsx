@@ -294,17 +294,19 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
                   ref={keyRef}
                   value={keyInput}
                   onChange={(e) => {
-                    const v = e.target.value
-                    setKeyInput(v)
-                    if (v.replace(/\D/g, '').length === 44) readKey(v)
+                    // Máscara: só números, no máximo 44, em grupos de 4 separados por espaço
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 44)
+                    setKeyInput(fmtKey(digits))
+                    if (digits.length === 44) readKey(digits)
                   }}
+                  autoComplete="off"
                   inputMode="numeric"
                   placeholder="0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000"
                   className="flex-1 min-w-0 px-4 py-3.5 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-900 text-base md:text-lg tabular-nums tracking-wide focus:outline-none focus:ring-4 focus:ring-green-600/20"
                 />
                 <div className="flex gap-2 sm:contents">
-                <button type="button" onClick={() => setScanning(true)} className="flex-1 sm:flex-none shrink-0 flex items-center justify-center gap-2 px-5 py-3 sm:py-0 rounded-xl bg-gray-900 dark:bg-gray-700 text-white" title="Ler pela câmera">
-                  <FiCamera size={20} /> Câmera
+                <button type="button" onClick={() => setScanning(true)} className="flex-1 sm:flex-none shrink-0 flex items-center justify-center px-4 py-3 sm:py-0 rounded-xl bg-gray-900 dark:bg-gray-700 text-white" title="Ler pela câmera" aria-label="Ler pela câmera">
+                  <FiCamera size={22} />
                 </button>
                 <button type="submit" disabled={busy} className="flex-1 sm:flex-none shrink-0 px-5 py-3 sm:py-0 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">Ler</button>
                 </div>
