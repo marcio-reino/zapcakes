@@ -132,7 +132,7 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
                       </div>
                     ) : (
                       <div className="flex justify-end">
-                        <button onClick={() => setCancelling({ id: s.id, reason: '' })} className="flex items-center gap-1.5 text-red-600 hover:underline"><FiSlash size={14} /> Cancelar esta venda</button>
+                        <button onClick={() => setCancelling({ id: s.id, reason: '' })} className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold shadow-sm"><FiSlash size={16} /> Cancelar</button>
                       </div>
                     )}
                   </div>
