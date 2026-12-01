@@ -63,8 +63,9 @@ export function OrderCustomerModal({ onClose, onConfirm }) {
     setSaving(true)
     try {
       const { data } = await api.post('/pdv/customers', { name: newCustomer.name.trim(), phone: digitsOf(phone), password: newCustomer.password || undefined })
-      setLookup({ customer: data.customer, created: true })
-      toast.success('Cliente cadastrado')
+      setLookup({ customer: data.customer, created: true, welcome: data.welcome })
+      if (data.welcome?.sent) toast.success('Cliente cadastrado. Site, login e senha enviados pelo WhatsApp')
+      else toast(`Cliente cadastrado, mas a mensagem não foi enviada: ${data.welcome?.reason || 'erro no WhatsApp'}`, { icon: '⚠️', duration: 6000 })
     } catch (err) {
       toast.error(err.response?.data?.error || 'Não foi possível cadastrar o cliente')
     } finally {
@@ -125,9 +126,13 @@ export function OrderCustomerModal({ onClose, onConfirm }) {
               <p className="text-sm text-gray-600 dark:text-gray-300 tabular-nums">{phoneMask(customer.phone || '')}{lookup.created ? ' · cadastrado agora' : ''}</p>
               <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
                 <FiGlobe size={12} />
-                {customer.hasPassword
-                  ? 'Já tem senha: vê o pedido no site em “Meus pedidos”.'
-                  : 'Ainda sem senha: no site, ele cria a senha em “Esqueci minha senha” com este celular.'}
+                {lookup.created
+                  ? (lookup.welcome?.sent
+                    ? 'Site, login e senha enviados pelo WhatsApp. Ele vê o pedido em “Meus pedidos”.'
+                    : <span className="text-amber-700 dark:text-amber-300">Boas-vindas não enviadas ({lookup.welcome?.reason || 'erro no WhatsApp'}). No site, ele pode usar “Esqueci minha senha”.</span>)
+                  : customer.hasPassword
+                    ? 'Já tem senha: vê o pedido no site em “Meus pedidos”.'
+                    : 'Ainda sem senha: no site, ele cria a senha em “Esqueci minha senha” com este celular.'}
               </p>
             </div>
           </div>
@@ -144,7 +149,7 @@ export function OrderCustomerModal({ onClose, onConfirm }) {
             <div>
               <label className={label} htmlFor="pdv-oc-pass">Senha para o site <span className="font-normal text-gray-400">(opcional, o cliente digita)</span></label>
               <input id="pdv-oc-pass" type="password" autoComplete="new-password" value={newCustomer.password} onChange={(e) => setNewCustomer((c) => ({ ...c, password: e.target.value }))} className={input} placeholder="Mínimo 4 caracteres" />
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Sem senha agora, ele pode criar depois em “Esqueci minha senha”.</p>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Em branco, o PDV cria uma senha. O link do site, o login e a senha vão para o WhatsApp do cliente.</p>
             </div>
             <button type="button" onClick={register} disabled={saving} className="w-full sm:w-auto px-5 py-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">
               {saving ? 'Cadastrando…' : 'Cadastrar cliente'}

@@ -1,10 +1,33 @@
 import bcrypt from 'bcryptjs'
 import prisma from '../config/database.js'
+import evolutionApi from '../config/evolution.js'
 import { normalizePhone, isValidPhone } from '../services/pdv-order.service.js'
+import { temporaryPassword, storeLoginUrl, buildWelcomeMessage, whatsappNumber } from '../services/customer-welcome.service.js'
+
+// Envia as boas-vindas (site, login e senha) pelo WhatsApp do ZapCakes; se ele estiver fora do ar,
+// pelo WhatsApp conectado da própria confeitaria. Nunca derruba o cadastro: devolve o que aconteceu.
+async function sendWelcome(request, userId, customer, password) {
+  try {
+    const account = await prisma.account.findUnique({ where: { userId }, select: { companyName: true, slug: true, storeActive: true } })
+    const loginUrl = account?.storeActive ? storeLoginUrl(process.env.FRONTEND_URL, account.slug) : null
+    if (!loginUrl) return { sent: false, reason: 'Loja online desativada: sem link para mandar' }
+
+    const instance = await prisma.instance.findFirst({ where: { instanceName: 'ZapCakes-System', status: 'CONNECTED' } })
+      || await prisma.instance.findFirst({ where: { userId, status: 'CONNECTED' } })
+    if (!instance) return { sent: false, reason: 'Nenhum WhatsApp conectado para enviar' }
+
+    const text = buildWelcomeMessage({ companyName: account.companyName || 'ZapCakes', loginUrl, name: customer.name, phone: customer.phone, password })
+    await evolutionApi.post(`/message/sendText/${instance.instanceName}`, { number: whatsappNumber(customer.phone), text }, { timeout: 15000 })
+    return { sent: true, via: instance.instanceName === 'ZapCakes-System' ? 'zapcakes' : 'loja' }
+  } catch (err) {
+    request.log.warn({ userId, customerId: customer.id, err: err.response?.data?.message || err.message }, 'Falha ao enviar boas-vindas do cliente')
+    return { sent: false, reason: 'O WhatsApp não aceitou a mensagem' }
+  }
+}
 
 // Clientes da confeitaria vistos pelo PDV ("Pedido para a confeitaria"): busca pelo telefone e cadastro rápido.
-// É o mesmo cadastro do site: com senha, o cliente entra e vê o pedido em "Meus pedidos";
-// sem senha, ele cria uma em "Esqueci minha senha" com o mesmo celular.
+// É o mesmo cadastro do site: o cliente entra com o celular e a senha e vê o pedido em "Meus pedidos".
+// Ao cadastrar, ele recebe pelo WhatsApp o link do site, o login e a senha (digitada ou provisória).
 
 const present = (c) => ({ id: c.id, name: c.name, phone: c.phone, email: c.email, hasPassword: !!c.password })
 
@@ -37,14 +60,17 @@ export class PdvCustomerController {
 
     if (await findByPhone(userId, phone)) return reply.status(409).send({ error: 'Já existe um cliente com este celular' })
 
+    // Sem senha digitada, o PDV cria uma provisória para mandar nas boas-vindas
+    const plain = password ? String(password) : temporaryPassword()
     const customer = await prisma.customer.create({
       data: {
         userId,
         name: cleanName,
         phone: normalizePhone(phone),
-        password: password ? await bcrypt.hash(String(password), 10) : null,
+        password: await bcrypt.hash(plain, 10),
       },
     })
-    return reply.status(201).send({ customer: present(customer) })
+    const welcome = await sendWelcome(request, userId, customer, plain)
+    return reply.status(201).send({ customer: present(customer), welcome })
   }
 }
