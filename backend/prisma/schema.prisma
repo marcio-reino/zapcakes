@@ -350,6 +350,8 @@ model Supplier {
   tradeName String?  @map("trade_name")
   stateReg  String?  @map("state_reg") @db.VarChar(20) // inscrição estadual
   uf        String?  @db.VarChar(2)
+  phone     String?  @db.VarChar(20)
+  email     String?  @db.VarChar(191)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 

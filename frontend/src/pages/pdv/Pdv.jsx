@@ -5,7 +5,7 @@ import {
   FiCamera, FiMoreVertical, FiTrash2, FiMinus, FiPlus, FiCloud, FiCloudOff, FiRefreshCw,
   FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiSettings, FiLock, FiMoon, FiSun, FiLogOut, FiSearch,
 } from 'react-icons/fi'
-import { LuScanBarcode, LuScale, LuPackagePlus, LuFileInput } from 'react-icons/lu'
+import { LuScanBarcode, LuScale, LuPackagePlus, LuPackage, LuFileInput, LuTruck } from 'react-icons/lu'
 import { useTheme } from '../../contexts/ThemeContext.jsx'
 import { useAuth } from '../../contexts/AuthContext.jsx'
 import api from '../../services/api.js'
@@ -22,6 +22,8 @@ import { usePdvSync } from './pdvOffline.js'
 import { useInstallApp } from './pdvInstall.js'
 import { InstallHelpModal } from './PdvInstallHelp.jsx'
 import { SettingsModal } from './PdvSettings.jsx'
+import { ProductsModal } from './PdvProducts.jsx'
+import { SuppliersModal } from './PdvSuppliers.jsx'
 
 // PDV (versão PC). Os produtos vêm do cadastro de Produtos do painel (ativos e com "Mostrar no PDV").
 // Caixa (abertura, sangria/suprimento, fechamento) e vendas são gravados no servidor.
@@ -353,7 +355,8 @@ export default function Pdv() {
         }
       }
       if (e.key === 'F2') { e.preventDefault(); scanRef.current?.focus() }
-      else if (e.key === 'F4') { e.preventDefault(); setModal({ type: 'product', barcode: notFound, fromNotFound: !!notFound }) }
+      // F4: com um código não encontrado na tela, cadastra ele; senão abre o cadastro de produtos
+      else if (e.key === 'F4') { e.preventDefault(); setModal(notFound ? { type: 'product', barcode: notFound, fromNotFound: true } : { type: 'products' }) }
       else if (e.key === 'F6') { e.preventDefault(); setModal({ type: 'invoice' }) }
       else if (e.key === 'F7') { e.preventDefault(); setModal({ type: 'camera' }) }
       else if (e.key === 'F8') { e.preventDefault(); setModal({ type: 'cash', initialType: 'SANGRIA' }) }
@@ -406,6 +409,11 @@ export default function Pdv() {
           </span>
         </div>
         <div className="flex-1" />
+        {!app.installed && (
+          <button onClick={installApp} className="p-2 rounded-lg hover:bg-white/10" title="Instalar o PDV como app" aria-label="Instalar o PDV como app">
+            <FiDownload size={20} />
+          </button>
+        )}
         <PayablesBadge summary={payables} onClick={openPayables} />
         <SyncStatus online={online} pending={sync.pending} failed={sync.failed} syncing={sync.syncing} onSync={() => { sync.syncNow(); loadSession(); reload() }} />
         <span className="hidden sm:inline text-lg font-semibold tabular-nums">
@@ -430,10 +438,10 @@ export default function Pdv() {
                 <MenuItem icon={FiList} label="Vendas do caixa" onClick={() => { setMenuOpen(false); if (session) setModal({ type: 'sales' }) }} />
                 <MenuItem icon={FiLock} label="Fechar caixa" onClick={() => { setMenuOpen(false); if (session) setClosing(true) }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
-                <MenuItem icon={LuPackagePlus} label="Cadastrar produto" hint="F4" onClick={() => { setMenuOpen(false); setModal({ type: 'product', barcode: '' }) }} />
+                <MenuItem icon={LuPackage} label="Produtos" hint="F4" onClick={() => { setMenuOpen(false); setModal({ type: 'products' }) }} />
+                <MenuItem icon={LuTruck} label="Fornecedores" onClick={() => { setMenuOpen(false); setModal({ type: 'suppliers' }) }} />
                 <MenuItem icon={FiDollarSign} label="Contas a pagar" onClick={() => { setMenuOpen(false); openPayables() }} />
                 <MenuItem icon={LuFileInput} label="Importar nota fiscal" hint="F6" onClick={() => { setMenuOpen(false); setModal({ type: 'invoice' }) }} />
-                {!app.installed && <MenuItem icon={FiDownload} label="Instalar app" onClick={installApp} />}
                 <MenuItem icon={FiRefreshCw} label="Atualizar produtos" onClick={async () => { setMenuOpen(false); if (await reload()) toast.success('Produtos atualizados'); else toast.error('Sem conexão com o servidor') }} />
                 <MenuItem icon={FiSettings} label="Configurações" onClick={() => { setMenuOpen(false); setModal({ type: 'settings' }) }} />
                 <MenuItem icon={dark ? FiSun : FiMoon} label={dark ? 'Tema claro' : 'Tema escuro'} onClick={() => { setMenuOpen(false); toggleTheme() }} />
@@ -593,7 +601,7 @@ export default function Pdv() {
             {/* Atalhos (só com teclado, no PC) */}
             <div className="hidden lg:flex shrink-0 flex-wrap gap-x-6 gap-y-1 px-5 py-2.5 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-400">
               <Shortcut k="F2" label="Buscar" />
-              <Shortcut k="F4" label="Cadastrar produto" />
+              <Shortcut k="F4" label="Produtos" />
               <Shortcut k="F6" label="Importar nota" />
               <Shortcut k="F7" label="Câmera" />
               <Shortcut k="F8" label="Sangria" />
@@ -721,6 +729,10 @@ export default function Pdv() {
           onSaved={(product) => handleProductSaved(product, !!modal.fromNotFound)}
         />
       )}
+      {modal?.type === 'products' && (
+        <ProductsModal categories={categories} onClose={closeModal} onChanged={reload} />
+      )}
+      {modal?.type === 'suppliers' && <SuppliersModal onClose={closeModal} />}
       {modal?.type === 'invoice' && (
         <PdvInvoiceImport onClose={closeModal} onPosted={() => { reload(); reloadPayables() }} />
       )}

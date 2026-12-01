@@ -15,14 +15,26 @@ function moneyMask(raw) {
   return (Number(digits) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 const moneyValue = (masked) => Number(String(masked).replace(/\./g, '').replace(',', '.')) || 0
+const moneyText = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+// Estoque: aceita vírgula e até 3 casas (produto por quilo)
+const qtyMask = (raw) => String(raw).replace(/[^\d,]/g, '').replace(/,(?=.*,)/g, '').replace(/(,\d{3})\d+$/, '$1')
+const qtyText = (v) => (v === null || v === undefined ? '' : String(Number(v)).replace('.', ','))
+const qtyValue = (t) => (String(t).trim() === '' ? '' : Number(String(t).replace(',', '.')))
 
-// Cadastro rápido de produto direto do PDV. O produto vai para o mesmo cadastro do painel (Produtos),
-// já com "Mostrar no PDV" ligado.
-export function PdvProductForm({ categories, initialBarcode = '', onClose, onSaved }) {
-  const [form, setForm] = useState({
+// Cadastro de produto direto do PDV (novo ou edição). O produto é o mesmo do cadastro do painel (Produtos).
+// Produto novo já vem com "Mostrar no PDV" ligado.
+export function PdvProductForm({ categories, initialBarcode = '', product = null, onClose, onSaved }) {
+  const editing = !!product
+  const [form, setForm] = useState(() => (editing ? {
+    name: product.name, categoryId: String(product.categoryId ?? product.category?.id ?? ''), newCategory: '',
+    price: moneyText(product.price), soldBy: product.soldBy || 'UNIT', barcode: product.barcode || '', scaleCode: product.scaleCode || '',
+    costPrice: moneyText(product.costPrice), stock: qtyText(product.stock), minStock: qtyText(product.minStock),
+    pdvVisible: product.pdvVisible !== false, active: product.active !== false,
+  } : {
     name: '', categoryId: categories[0] ? String(categories[0].id) : NEW_CATEGORY, newCategory: '',
-    price: '', soldBy: 'UNIT', barcode: initialBarcode, scaleCode: '', costPrice: '',
-  })
+    price: '', soldBy: 'UNIT', barcode: initialBarcode, scaleCode: '', costPrice: '', stock: '', minStock: '',
+    pdvVisible: true, active: true,
+  }))
   const [saving, setSaving] = useState(false)
   const [scanning, setScanning] = useState(false)
   const nameRef = useRef(null)
@@ -50,7 +62,7 @@ export function PdvProductForm({ categories, initialBarcode = '', onClose, onSav
         const { data } = await api.post('/categories', { name: form.newCategory.trim() })
         categoryId = data.id
       }
-      const { data: product } = await api.post('/products', {
+      const body = {
         name: form.name.trim(),
         categoryId,
         price: moneyValue(form.price),
@@ -58,12 +70,18 @@ export function PdvProductForm({ categories, initialBarcode = '', onClose, onSav
         barcode,
         scaleCode: form.soldBy === 'KG' ? form.scaleCode : '',
         costPrice: form.costPrice ? moneyValue(form.costPrice) : '',
-        pdvVisible: true,
-      })
-      toast.success('Produto cadastrado')
-      onSaved({ ...product, price: Number(product.price) })
+        stock: qtyValue(form.stock),
+        minStock: qtyValue(form.minStock),
+        pdvVisible: form.pdvVisible,
+        ...(editing ? { active: form.active } : {}),
+      }
+      const { data: saved } = editing
+        ? await api.put(`/products/${product.id}`, body)
+        : await api.post('/products', body)
+      toast.success(editing ? 'Produto atualizado' : 'Produto cadastrado')
+      onSaved({ ...saved, price: Number(saved.price) })
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Erro ao cadastrar o produto')
+      toast.error(err.response?.data?.error || 'Erro ao salvar o produto')
     } finally {
       setSaving(false)
     }
@@ -75,13 +93,13 @@ export function PdvProductForm({ categories, initialBarcode = '', onClose, onSav
   return (
     <>
       <PdvModal
-        title="Cadastrar produto"
+        title={editing ? 'Editar produto' : 'Cadastrar produto'}
         onClose={() => { if (!scanning) onClose() }}
         footer={
           <div className="flex justify-end gap-3">
             <button type="button" onClick={onClose} className="px-5 py-3 rounded-xl border border-gray-300 dark:border-gray-600 font-medium">Cancelar</button>
             <button type="submit" form="pdv-product-form" disabled={saving} className="px-6 py-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">
-              {saving ? 'Salvando…' : 'Cadastrar'}
+              {saving ? 'Salvando…' : editing ? 'Salvar' : 'Cadastrar'}
             </button>
           </div>
         }
@@ -148,8 +166,24 @@ export function PdvProductForm({ categories, initialBarcode = '', onClose, onSav
             </div>
           )}
 
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={label} htmlFor="pdv-p-stock">Estoque <span className="font-normal text-gray-400">({form.soldBy === 'KG' ? 'kg' : 'un'})</span></label>
+              <input id="pdv-p-stock" inputMode="decimal" value={form.stock} onChange={(e) => set({ stock: qtyMask(e.target.value) })} className={input} placeholder="—" />
+            </div>
+            <div>
+              <label className={label} htmlFor="pdv-p-min">Estoque mínimo</label>
+              <input id="pdv-p-min" inputMode="decimal" value={form.minStock} onChange={(e) => set({ minStock: qtyMask(e.target.value) })} className={input} placeholder="—" />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-gray-200 dark:border-gray-700 divide-y divide-gray-200 dark:divide-gray-700">
+            <Toggle label="Mostrar no PDV" hint="Aparece na tela de vendas do caixa" checked={form.pdvVisible} onChange={(v) => set({ pdvVisible: v })} />
+            {editing && <Toggle label="Produto ativo" hint="Desligado, some do PDV e da loja" checked={form.active} onChange={(v) => set({ active: v })} />}
+          </div>
+
           <p className="text-xs text-gray-500 dark:text-gray-400 flex items-start gap-1.5">
-            <FiPlus className="mt-0.5 shrink-0" /> O produto entra no cadastro de Produtos do painel. Foto, descrição e dados fiscais podem ser completados lá.
+            <FiPlus className="mt-0.5 shrink-0" /> É o mesmo cadastro de Produtos do painel. Foto, descrição e dados fiscais podem ser completados lá.
           </p>
           <button type="submit" className="hidden" />
         </form>
@@ -162,5 +196,25 @@ export function PdvProductForm({ categories, initialBarcode = '', onClose, onSav
         />
       )}
     </>
+  )
+}
+
+function Toggle({ label, hint, checked, onChange }) {
+  return (
+    <label className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer">
+      <span>
+        <span className="block font-medium">{label}</span>
+        <span className="block text-xs text-gray-500 dark:text-gray-400">{hint}</span>
+      </span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${checked ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-600'}`}
+      >
+        <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-5' : ''}`} />
+      </button>
+    </label>
   )
 }

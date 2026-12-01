@@ -2,16 +2,24 @@ import { PdvController } from '../controllers/pdv.controller.js'
 import { PurchaseInvoiceController } from '../controllers/purchase-invoice.controller.js'
 import { PayableController } from '../controllers/payable.controller.js'
 import { PdvCashController } from '../controllers/pdv-cash.controller.js'
+import { SupplierController } from '../controllers/supplier.controller.js'
 
 export async function pdvRoutes(app) {
   const controller = new PdvController()
   const invoices = new PurchaseInvoiceController()
   const payables = new PayableController()
   const cash = new PdvCashController()
+  const suppliers = new SupplierController()
 
   app.addHook('onRequest', app.authenticate)
 
   app.get('/catalog', controller.catalog)
+  app.get('/products', controller.products)
+
+  // Fornecedores
+  app.get('/suppliers', suppliers.list)
+  app.post('/suppliers', suppliers.create)
+  app.put('/suppliers/:id', suppliers.update)
 
   // Notas fiscais de entrada (importação só pelo PDV)
   app.get('/invoices', invoices.list)
