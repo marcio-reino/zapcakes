@@ -24,6 +24,11 @@ import { InstallHelpModal } from './PdvInstallHelp.jsx'
 import { SettingsModal } from './PdvSettings.jsx'
 import { ProductsModal } from './PdvProducts.jsx'
 import { SuppliersModal } from './PdvSuppliers.jsx'
+import { OrderCustomerModal } from './PdvOrderCustomer.jsx'
+import { VirtualKeyboard } from './PdvKeyboard.jsx'
+
+const VK_KEY = 'pdv.vkeyboard'
+const readVk = () => { try { return localStorage.getItem(VK_KEY) === '1' } catch { return false } }
 
 // PDV (versão PC). Os produtos vêm do cadastro de Produtos do painel (ativos e com "Mostrar no PDV").
 // Caixa (abertura, sangria/suprimento, fechamento) e vendas são gravados no servidor.
@@ -154,6 +159,16 @@ export default function Pdv() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [modal, setModal] = useState(null) // { type: 'payment' | 'weight' | 'cash' | 'camera' | 'product', ... }
   const [notFound, setNotFound] = useState('') // código bipado que não está cadastrado
+  const [orderMode, setOrderMode] = useState(false) // "Pedido para a confeitaria" nesta venda
+  // Teclado virtual (opção deste aparelho, em Configurações): substitui o teclado do tablet no campo de busca
+  const [vkEnabled, setVkEnabled] = useState(readVk)
+  const [vkOpen, setVkOpen] = useState(false)
+  const toggleVk = useCallback(() => {
+    setVkEnabled((v) => {
+      try { localStorage.setItem(VK_KEY, v ? '0' : '1') } catch { /* sem armazenamento */ }
+      return !v
+    })
+  }, [])
   const [now, setNow] = useState(new Date())
   const openPayables = useCallback(() => { toast.dismiss(); setModal({ type: 'payables' }) }, [])
   usePayablesDailyAlert(payables, user?.id, openPayables)
@@ -259,11 +274,19 @@ export default function Pdv() {
 
   function openPayment(method = 'CASH') {
     if (cart.length === 0) return toast.error('Adicione produtos antes de cobrar')
+    setVkOpen(false)
+    // Pedido para a confeitaria: primeiro identifica o cliente pelo celular
+    if (orderMode) {
+      if (!navigator.onLine) return toast.error('Sem internet: o pedido para a confeitaria precisa de conexão. Desligue a opção para vender só no caixa.')
+      setModal({ type: 'orderCustomer', method })
+      return
+    }
     setModal({ type: 'payment', method, clientId: newClientId() })
   }
 
   // Grava a venda no servidor (chamado pela janela de pagamento)
   async function submitSale({ payments, discount, customerDocument }) {
+    const order = modal.order
     const payload = {
       clientId: modal.clientId,
       sessionId: session.id,
@@ -272,6 +295,7 @@ export default function Pdv() {
       discount,
       payments,
       customerDocument,
+      ...(order ? { order: { customerId: order.customer.id, pickupDate: order.pickupDate, pickupTime: order.pickupTime, notes: order.notes } } : {}),
     }
     const total = round2(cart.reduce((t, i) => t + i.total, 0) - discount)
     const keepOffline = () => {
@@ -281,7 +305,7 @@ export default function Pdv() {
         toast.error('Sem internet e sem espaço no aparelho para guardar a venda')
         throw new Error('fila cheia')
       }
-      return { offline: true }
+      return { offline: true, pendingOrder: !!order }
     }
     if (!navigator.onLine) return keepOffline()
     try {
@@ -300,7 +324,14 @@ export default function Pdv() {
     setCart([])
     setLastKey(null)
     setQuery('')
+    setOrderMode(false) // cada venda decide se vira pedido
     focusScan()
+  }
+
+  // Teclas do teclado virtual: mesmo efeito de digitar no campo
+  function vkEnter() {
+    if (suggestions.length) pickProduct(suggestions[activeIdx] || suggestions[0])
+    else handleCode(query)
   }
 
   async function openCash(openingAmount) {
@@ -491,6 +522,11 @@ export default function Pdv() {
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={handleScanKeyDown}
+                    // Teclado virtual ligado: o teclado do aparelho não abre ("none") e o do PDV aparece embaixo
+                    inputMode={vkEnabled ? 'none' : undefined}
+                    onFocus={() => { if (vkEnabled) setVkOpen(true) }}
+                    onClick={() => { if (vkEnabled) setVkOpen(true) }}
+                    onBlur={() => setVkOpen(false)}
                     role="combobox"
                     aria-expanded={suggestions.length > 0}
                     aria-controls="pdv-suggestions"
@@ -499,7 +535,18 @@ export default function Pdv() {
                     enterKeyHint="search"
                     className="w-full pl-11 md:pl-14 pr-3 md:pr-4 py-3 md:py-4 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-800 text-base md:text-lg shadow-sm focus:outline-none focus:ring-4 focus:ring-green-600/20"
                   />
-                  {suggestions.length > 0 && (
+                  {vkEnabled && vkOpen && (
+                    <VirtualKeyboard
+                      onKey={(ch) => { setQuery((q) => q + ch); setNotFound('') }}
+                      onBackspace={() => setQuery((q) => q.slice(0, -1))}
+                      onEnter={vkEnter}
+                      onClose={() => { setVkOpen(false); scanRef.current?.blur() }}
+                      suggestions={suggestions}
+                      activeIdx={activeIdx}
+                      onPick={pickProduct}
+                    />
+                  )}
+                  {suggestions.length > 0 && !(vkEnabled && vkOpen) && (
                     <div id="pdv-suggestions" role="listbox" className="absolute z-20 left-0 right-0 top-full mt-1 rounded-xl bg-white dark:bg-gray-800 shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
                       {suggestions.map((p, idx) => (
                         <button
@@ -550,11 +597,21 @@ export default function Pdv() {
                     <button type="button" onClick={() => { setNotFound(''); setQuery(''); focusScan() }} className="px-3 py-2.5 sm:py-1.5 text-sm hover:underline">Ignorar</button>
                   </span>
                 </div>
-              ) : (
-                <p className="hidden lg:block mt-2 text-xs text-gray-500 dark:text-gray-400">
-                  Dica: <b>3*código</b> lança 3 unidades. Na busca por nome, use <b>↑ ↓</b> para escolher e <b>Enter</b> para lançar. A etiqueta da balança é reconhecida sozinha.
-                </p>
-              )}
+              ) : null}
+              {/* Pedido para a confeitaria: a venda também vira um pedido em Pedidos (e em "Meus pedidos" no site) */}
+              <label className={`mt-2 inline-flex items-center gap-3 rounded-xl px-3 py-2 cursor-pointer select-none transition-colors ${orderMode ? 'bg-pink-100 dark:bg-pink-900/40 text-pink-900 dark:text-pink-100' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-200/60 dark:hover:bg-gray-800'}`}>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={orderMode}
+                  onClick={() => setOrderMode((v) => !v)}
+                  className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${orderMode ? 'bg-pink-600' : 'bg-gray-300 dark:bg-gray-600'}`}
+                >
+                  <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${orderMode ? 'translate-x-5' : ''}`} />
+                </button>
+                <span className="text-sm font-semibold">Pedido para a confeitaria</span>
+                {orderMode && <span className="hidden sm:inline text-xs opacity-80">o cliente é identificado pelo celular ao cobrar</span>}
+              </label>
             </div>
 
             {/* Celular: alterna entre os produtos e os itens da venda */}
@@ -697,6 +754,12 @@ export default function Pdv() {
         </div>
       )}
 
+      {modal?.type === 'orderCustomer' && (
+        <OrderCustomerModal
+          onClose={closeModal}
+          onConfirm={(order) => setModal({ type: 'payment', method: modal.method, clientId: newClientId(), order })}
+        />
+      )}
       {modal?.type === 'payment' && (
         <PaymentModal subtotal={subtotal} initialMethod={modal.method} onClose={closeModal} onSubmit={submitSale} onFinish={finishSale} />
       )}
@@ -739,7 +802,7 @@ export default function Pdv() {
       )}
       {modal?.type === 'install' && <InstallHelpModal platform={app.platform} onClose={closeModal} />}
       {modal?.type === 'settings' && (
-        <SettingsModal app={app} dark={dark} onToggleTheme={toggleTheme} onClose={closeModal}
+        <SettingsModal app={app} dark={dark} onToggleTheme={toggleTheme} onClose={closeModal} vkEnabled={vkEnabled} onToggleVk={toggleVk}
           onInstall={async () => { const r = await app.install(); if (r === null) setModal({ type: 'install' }); else if (r) toast.success('PDV instalado') }} />
       )}
       {modal?.type === 'sales' && session && (

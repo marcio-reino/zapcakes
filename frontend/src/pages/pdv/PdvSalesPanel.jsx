@@ -99,6 +99,7 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
                   <span className="flex-1 text-sm text-gray-600 dark:text-gray-300 truncate">
                     {s.items.length} {s.items.length === 1 ? 'item' : 'itens'} · {s.payments.map((p) => methodName(p.method)).join(' + ')}
                   </span>
+                  {s.order && <span className="shrink-0 text-xs font-semibold px-2 py-0.5 rounded-full bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-200" title={`Pedido para ${s.order.customerName}`}>Pedido #{String(s.order.number).padStart(5, '0')}</span>}
                   {cancelled && <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-200 dark:bg-gray-700">Cancelada</span>}
                   <span className={`font-bold tabular-nums ${cancelled ? 'line-through' : ''}`}>{brl(s.total)}</span>
                   {expanded ? <FiChevronUp className="text-gray-400" /> : <FiChevronDown className="text-gray-400" />}
@@ -119,7 +120,11 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
                       {s.payments.map((p, i) => <span key={i}>{methodName(p.method)} {brl(p.amount)}</span>)}
                       {s.change > 0 && <span>Troco {brl(s.change)}</span>}
                       {s.customerDocument && <span>CPF/CNPJ na nota</span>}
+                      {s.order && <span>Pedido da confeitaria para <b className="text-gray-700 dark:text-gray-200">{s.order.customerName}</b></span>}
                     </div>
+                    {s.order && !cancelled && cancelling?.id === s.id && (
+                      <p className="text-sm text-red-700 dark:text-red-300">O pedido #{String(s.order.number).padStart(5, '0')} da confeitaria também será cancelado.</p>
+                    )}
                     {cancelled ? (
                       <p className="text-gray-500">Cancelada às {timeOf(s.cancelledAt)} · {s.cancelReason}</p>
                     ) : cancelling?.id === s.id ? (

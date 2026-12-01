@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import toast from 'react-hot-toast'
 import {
-  FiX, FiShield, FiSmartphone, FiFileText, FiUpload, FiEye, FiEyeOff, FiCheckCircle, FiAlertTriangle, FiLock, FiTrash2, FiDownload, FiMoon, FiSun,
+  FiX, FiShield, FiSmartphone, FiFileText, FiUpload, FiEye, FiEyeOff, FiCheckCircle, FiAlertTriangle, FiLock, FiTrash2, FiDownload, FiMoon, FiSun, FiType,
 } from 'react-icons/fi'
 import api from '../../services/api.js'
 
@@ -23,7 +23,7 @@ const fmtDoc = (d) => {
 }
 const dateBr = (d) => (d ? new Date(d).toLocaleDateString('pt-BR') : '')
 
-export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall }) {
+export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk }) {
   const [section, setSection] = useState(FIRST_SECTION)
 
   useEffect(() => {
@@ -68,7 +68,7 @@ export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall }) 
           </header>
           <div className="flex-1 min-h-0 overflow-y-auto px-5 md:px-8 pb-8">
             {section === 'certificate' && <CertificateSection />}
-            {section === 'app' && <AppSection app={app} dark={dark} onToggleTheme={onToggleTheme} onInstall={onInstall} />}
+            {section === 'app' && <AppSection app={app} dark={dark} onToggleTheme={onToggleTheme} onInstall={onInstall} vkEnabled={vkEnabled} onToggleVk={onToggleVk} />}
           </div>
         </main>
       </div>
@@ -249,7 +249,7 @@ function CertificateForm({ replacing, onCancel, onSaved }) {
 // ---------------------------------------------------------------------------
 // Aplicativo (instalar e tema)
 // ---------------------------------------------------------------------------
-function AppSection({ app, dark, onToggleTheme, onInstall }) {
+function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk }) {
   return (
     <section className="space-y-6 max-w-2xl">
       <div>
@@ -275,6 +275,20 @@ function AppSection({ app, dark, onToggleTheme, onInstall }) {
             className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${dark ? 'bg-green-500' : 'bg-gray-300'}`}>
             <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform flex items-center justify-center ${dark ? 'translate-x-5' : ''}`}>
               {dark ? <FiMoon size={11} className="text-gray-700" /> : <FiSun size={11} className="text-amber-500" />}
+            </span>
+          </button>
+        </div>
+        <div className="flex items-center justify-between gap-4 p-4 md:p-5">
+          <div>
+            <p className="font-semibold text-gray-900 dark:text-white">Teclado virtual</p>
+            <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">
+              Para tablet: ao tocar na busca, abre o teclado do PDV (padrão brasileiro) logo abaixo do campo, no lugar do teclado do aparelho. Vale só para este aparelho.
+            </p>
+          </div>
+          <button type="button" role="switch" aria-checked={!!vkEnabled} aria-label="Teclado virtual" onClick={onToggleVk}
+            className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${vkEnabled ? 'bg-green-500' : 'bg-gray-300'}`}>
+            <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform flex items-center justify-center ${vkEnabled ? 'translate-x-5' : ''}`}>
+              <FiType size={11} className={vkEnabled ? 'text-green-600' : 'text-gray-400'} />
             </span>
           </button>
         </div>

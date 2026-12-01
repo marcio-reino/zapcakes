@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto'
 import prisma from '../config/database.js'
 import { buildSale, summarizeSession, parseCounted } from '../services/pdv-sale.service.js'
+import { parsePdvOrder, orderDataFromSale } from '../services/pdv-order.service.js'
 
 const round2 = (v) => Math.round(Number(v) * 100) / 100
 const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode })
@@ -8,7 +10,7 @@ const fail = (reply, err) => {
   throw err
 }
 
-const saleInclude = { items: true, payments: true }
+const saleInclude = { items: true, payments: true, order: { select: { id: true, orderNumber: true, customerName: true, status: true } } }
 
 function presentSession(s) {
   return {
@@ -33,6 +35,7 @@ function presentSale(s) {
     customerDocument: s.customerDocument, cancelledAt: s.cancelledAt, cancelReason: s.cancelReason, fiscalStatus: s.fiscalStatus,
     items: (s.items || []).map((i) => ({ id: i.id, productId: i.productId, name: i.name, soldBy: i.soldBy, quantity: Number(i.quantity), unitPrice: Number(i.unitPrice), total: Number(i.total) })),
     payments: (s.payments || []).map((p) => ({ method: p.method, amount: Number(p.amount) })),
+    order: s.order ? { id: s.order.id, number: s.order.orderNumber, customerName: s.order.customerName, status: s.order.status } : null,
   }
 }
 
@@ -164,6 +167,15 @@ export class PdvCashController {
     if (built.error) return reply.status(400).send({ error: built.error })
     const sale = built.data
 
+    // "Pedido para a confeitaria": cliente cadastrado (pelo telefone) e dados da retirada
+    const orderInput = parsePdvOrder(body.order)
+    if (orderInput.error) return reply.status(400).send({ error: orderInput.error })
+    let orderCustomer = null
+    if (orderInput.value) {
+      orderCustomer = await prisma.customer.findFirst({ where: { id: orderInput.value.customerId, userId }, select: { id: true, name: true, phone: true } })
+      if (!orderCustomer) return reply.status(400).send({ error: 'Cliente do pedido não encontrado' })
+    }
+
     // Hora da venda: a do PDV (vendas feitas sem internet chegam depois), desde que não esteja no futuro
     const sentAt = body.soldAt ? new Date(body.soldAt) : null
     const soldAt = sentAt && !Number.isNaN(sentAt.getTime()) && sentAt.getTime() <= Date.now() + 5 * 60 * 1000 ? sentAt : new Date()
@@ -174,11 +186,30 @@ export class PdvCashController {
       try {
         const created = await prisma.$transaction(async (tx) => {
           const last = await tx.sale.findFirst({ where: { userId }, orderBy: { number: 'desc' }, select: { number: true } })
+          const number = (last?.number || 0) + 1
+
+          // Pedido da confeitaria criado na mesma gravação: ou ficam os dois, ou nenhum
+          let orderId = null
+          if (orderCustomer) {
+            const lastOrder = await tx.order.findFirst({ where: { userId }, orderBy: { orderNumber: 'desc' }, select: { orderNumber: true } })
+            const { items: orderItems, ...orderData } = orderDataFromSale(sale, orderInput.value, orderCustomer, number)
+            const order = await tx.order.create({
+              data: {
+                userId, publicId: randomUUID(), orderNumber: (lastOrder?.orderNumber || 0) + 1,
+                ...orderData,
+                items: { create: orderItems },
+              },
+              select: { id: true },
+            })
+            orderId = order.id
+          }
+
           const row = await tx.sale.create({
             data: {
-              userId, sessionId: session.id, clientId, number: (last?.number || 0) + 1, soldAt,
+              userId, sessionId: session.id, clientId, number, soldAt,
               subtotal: sale.subtotal, discount: sale.discount, total: sale.total, paid: sale.paid, change: sale.change,
               customerDocument: sale.customerDocument,
+              orderId,
               items: { create: sale.items },
               payments: { create: sale.payments },
             },
@@ -225,6 +256,10 @@ export class PdvCashController {
       const updated = await prisma.$transaction(async (tx) => {
         const r = await tx.sale.updateMany({ where: { id: sale.id, status: 'COMPLETED' }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason } })
         if (!r.count) throw httpError(409, 'Esta venda já foi cancelada')
+        // Venda que gerou pedido na confeitaria: o pedido é cancelado junto (sem aviso por WhatsApp)
+        if (sale.orderId) {
+          await tx.order.updateMany({ where: { id: sale.orderId, userId, status: { not: 'CANCELLED' } }, data: { status: 'CANCELLED' } })
+        }
         for (const it of sale.items) {
           if (it.productId && controlled.has(it.productId)) {
             await tx.product.update({ where: { id: it.productId }, data: { stock: { increment: it.quantity } } })

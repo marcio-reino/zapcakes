@@ -3,6 +3,7 @@ import { PurchaseInvoiceController } from '../controllers/purchase-invoice.contr
 import { PayableController } from '../controllers/payable.controller.js'
 import { PdvCashController } from '../controllers/pdv-cash.controller.js'
 import { SupplierController } from '../controllers/supplier.controller.js'
+import { PdvCustomerController } from '../controllers/pdv-customer.controller.js'
 
 export async function pdvRoutes(app) {
   const controller = new PdvController()
@@ -10,11 +11,16 @@ export async function pdvRoutes(app) {
   const payables = new PayableController()
   const cash = new PdvCashController()
   const suppliers = new SupplierController()
+  const customers = new PdvCustomerController()
 
   app.addHook('onRequest', app.authenticate)
 
   app.get('/catalog', controller.catalog)
   app.get('/products', controller.products)
+
+  // Clientes ("Pedido para a confeitaria")
+  app.get('/customers/lookup', customers.lookup)
+  app.post('/customers', customers.create)
 
   // Fornecedores
   app.get('/suppliers', suppliers.list)
