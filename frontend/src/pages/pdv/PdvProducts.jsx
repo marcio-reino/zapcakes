@@ -1,10 +1,11 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import toast from 'react-hot-toast'
 import { FiX, FiSearch, FiPlus, FiEdit2, FiAlertTriangle } from 'react-icons/fi'
 import { LuPackage } from 'react-icons/lu'
 import api from '../../services/api.js'
 import { brl, matchesName } from './pdvUtils.js'
 import { PdvProductForm } from './PdvProductForm.jsx'
+import { useListKeys } from './pdvListKeys.js'
 
 // Cadastro geral de produtos dentro do PDV: todos os produtos da conta (no PDV ou não),
 // com venda, estoque, fiscal e fornecedores. Busca, novo produto e edição.
@@ -67,10 +68,17 @@ export function ProductsModal({ categories, onClose, onChanged }) {
     low: (list || []).filter(isLow).length,
   }), [list])
 
+  // ↑ ↓ e Enter na busca para abrir o produto marcado
+  const searchRef = useRef(null)
+  const listRef = useRef(null)
+  const nav = useListKeys({ items: shown, onOpen: setEditing, resetKey: `${query}|${filter}`, hasQuery: !!query.trim(), listRef })
+  const backToSearch = () => setTimeout(() => searchRef.current?.focus(), 50)
+
   async function saved() {
     setEditing(null)
     await load()
     onChanged?.()
+    backToSearch()
   }
 
   return (
@@ -94,9 +102,11 @@ export function ProductsModal({ categories, onClose, onChanged }) {
               <div className="relative flex-1">
                 <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                 <input
+                  ref={searchRef}
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={nav.onKeyDown}
                   placeholder="Buscar por nome, código de barras, categoria, NCM ou fornecedor"
                   className="w-full pl-11 pr-4 py-3 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-800 text-base focus:outline-none focus:ring-4 focus:ring-green-600/20"
                   aria-label="Buscar produto"
@@ -107,7 +117,7 @@ export function ProductsModal({ categories, onClose, onChanged }) {
               </button>
             </div>
 
-            <div className="mt-3 flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+            <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
               {FILTERS.map(([id, label]) => (
                 <button
                   key={id}
@@ -117,11 +127,12 @@ export function ProductsModal({ categories, onClose, onChanged }) {
                   {label}
                 </button>
               ))}
+              <span className="hidden lg:inline ml-auto shrink-0 text-xs text-gray-500 dark:text-gray-400">Use <b>↑ ↓</b> para escolher e <b>Enter</b> para abrir</span>
             </div>
           </div>
 
           {/* Lista */}
-          <div className="flex-1 min-h-0 overflow-y-auto bg-gray-50 dark:bg-gray-900">
+          <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto bg-gray-50 dark:bg-gray-900">
             {!list ? (
               <p className="p-10 text-center text-gray-500">Carregando produtos…</p>
             ) : shown.length === 0 ? (
@@ -146,8 +157,14 @@ export function ProductsModal({ categories, onClose, onChanged }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200 dark:divide-gray-700 bg-white dark:bg-gray-800">
-                    {shown.map((p) => (
-                      <tr key={p.id} onClick={() => setEditing(p)} className={`cursor-pointer hover:bg-green-50/60 dark:hover:bg-gray-700/60 ${p.active ? '' : 'opacity-60'}`}>
+                    {shown.map((p, idx) => (
+                      <tr
+                        key={p.id}
+                        data-idx={idx}
+                        aria-selected={idx === nav.active}
+                        onClick={() => setEditing(p)}
+                        className={`cursor-pointer scroll-mt-12 ${idx === nav.active ? 'bg-green-50 dark:bg-green-900/30 shadow-[inset_4px_0_0_#16a34a]' : 'hover:bg-green-50/60 dark:hover:bg-gray-700/60'} ${p.active ? '' : 'opacity-60'}`}
+                      >
                         <td className="px-8 py-3 align-top">
                           <p className="font-semibold text-gray-900 dark:text-white">{p.name}</p>
                           <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -188,8 +205,8 @@ export function ProductsModal({ categories, onClose, onChanged }) {
 
                 {/* Tablet e celular: cartões */}
                 <div className="lg:hidden p-3 md:p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {shown.map((p) => (
-                    <button key={p.id} onClick={() => setEditing(p)} className={`text-left rounded-xl bg-white dark:bg-gray-800 shadow-sm p-4 ${p.active ? '' : 'opacity-60'}`}>
+                  {shown.map((p, idx) => (
+                    <button key={p.id} data-idx={idx} onClick={() => setEditing(p)} className={`text-left rounded-xl bg-white dark:bg-gray-800 shadow-sm p-4 border-2 ${idx === nav.active ? 'border-green-600' : 'border-transparent'} ${p.active ? '' : 'opacity-60'}`}>
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <p className="font-semibold text-gray-900 dark:text-white">{p.name}</p>
@@ -226,7 +243,7 @@ export function ProductsModal({ categories, onClose, onChanged }) {
         <PdvProductForm
           categories={categories}
           product={editing === 'new' ? null : editing}
-          onClose={() => setEditing(null)}
+          onClose={() => { setEditing(null); backToSearch() }}
           onSaved={saved}
         />
       )}

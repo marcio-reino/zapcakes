@@ -5,6 +5,7 @@ import { LuTruck } from 'react-icons/lu'
 import api from '../../services/api.js'
 import { brl, matchesName } from './pdvUtils.js'
 import { PdvModal } from './PdvModals.jsx'
+import { useListKeys } from './pdvListKeys.js'
 
 // Fornecedores do PDV: criados sozinhos ao lançar notas de entrada, e também à mão aqui.
 
@@ -63,9 +64,16 @@ export function SuppliersModal({ onClose }) {
     return list.filter((s) => (onlyDoc ? s.document.includes(digits) : matchesName(`${s.name} ${s.tradeName || ''}`, q)))
   }, [list, query])
 
+  // ↑ ↓ e Enter na busca para abrir o fornecedor marcado
+  const searchRef = useRef(null)
+  const listRef = useRef(null)
+  const nav = useListKeys({ items: shown, onOpen: setEditing, resetKey: query, hasQuery: !!query.trim(), listRef })
+  const backToSearch = () => setTimeout(() => searchRef.current?.focus(), 50)
+
   async function saved() {
     setEditing(null)
     await load()
+    backToSearch()
   }
 
   return (
@@ -86,9 +94,11 @@ export function SuppliersModal({ onClose }) {
               <div className="relative flex-1">
                 <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                 <input
+                  ref={searchRef}
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={nav.onKeyDown}
                   placeholder="Buscar por nome ou CNPJ/CPF"
                   className="w-full pl-11 pr-4 py-3 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-800 text-base focus:outline-none focus:ring-4 focus:ring-green-600/20"
                   aria-label="Buscar fornecedor"
@@ -98,9 +108,10 @@ export function SuppliersModal({ onClose }) {
                 <FiPlus size={20} /> Novo fornecedor
               </button>
             </div>
+            <p className="hidden lg:block mt-2 text-xs text-gray-500 dark:text-gray-400">Use <b>↑ ↓</b> para escolher e <b>Enter</b> para abrir o fornecedor.</p>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-3 md:p-6">
+          <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-3 md:p-6">
             {!list ? (
               <p className="p-10 text-center text-gray-500">Carregando fornecedores…</p>
             ) : shown.length === 0 ? (
@@ -110,8 +121,13 @@ export function SuppliersModal({ onClose }) {
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {shown.map((s) => (
-                  <button key={s.id} onClick={() => setEditing(s)} className="text-left rounded-xl bg-white dark:bg-gray-800 shadow-sm p-4 md:p-5 border-2 border-transparent hover:border-green-600">
+                {shown.map((s, idx) => (
+                  <button
+                    key={s.id}
+                    data-idx={idx}
+                    onClick={() => setEditing(s)}
+                    className={`text-left rounded-xl shadow-sm p-4 md:p-5 border-2 scroll-my-3 ${idx === nav.active ? 'border-green-600 bg-green-50 dark:bg-green-900/30' : 'border-transparent bg-white dark:bg-gray-800 hover:border-green-600'}`}
+                  >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="font-semibold text-gray-900 dark:text-white">{s.tradeName || s.name}</p>
@@ -141,7 +157,7 @@ export function SuppliersModal({ onClose }) {
         </div>
       </div>
 
-      {editing && <SupplierForm supplier={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={saved} />}
+      {editing && <SupplierForm supplier={editing === 'new' ? null : editing} onClose={() => { setEditing(null); backToSearch() }} onSaved={saved} />}
     </>
   )
 }
