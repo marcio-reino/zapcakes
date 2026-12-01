@@ -36,6 +36,7 @@ export function parseSupplier(body = {}) {
       uf,
       phone: phone || null,
       email: email ? email.toLowerCase() : null,
+      notes: text(body.notes, 2000),
     },
   }
 }

@@ -352,6 +352,7 @@ model Supplier {
   uf        String?  @db.VarChar(2)
   phone     String?  @db.VarChar(20)
   email     String?  @db.VarChar(191)
+  notes     String?  @db.Text // observações livres (condições, vendedor, dia de entrega...)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 

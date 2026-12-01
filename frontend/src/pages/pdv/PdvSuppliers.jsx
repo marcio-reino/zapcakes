@@ -9,6 +9,13 @@ import { useListKeys } from './pdvListKeys.js'
 
 // Fornecedores do PDV: criados sozinhos ao lançar notas de entrada, e também à mão aqui.
 
+const FILTERS = [
+  ['all', 'Todos'],
+  ['open', 'Com contas a pagar'],
+  ['bought', 'Com compras'],
+  ['none', 'Sem compras'],
+]
+
 const UFS = ['AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO']
 
 export function fmtDoc(d) {
@@ -54,20 +61,29 @@ export function SuppliersModal({ onClose }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, editing])
 
+  const [filter, setFilter] = useState('all')
+
   // Busca pelo nome (razão social ou fantasia, sem diferenciar acento) ou pelo CNPJ/CPF (com ou sem pontuação)
   const shown = useMemo(() => {
     if (!list) return []
     const q = query.trim()
-    if (!q) return list
     const digits = q.replace(/\D/g, '')
     const onlyDoc = digits.length >= 2 && /^[\d.\-/\s]+$/.test(q)
-    return list.filter((s) => (onlyDoc ? s.document.includes(digits) : matchesName(`${s.name} ${s.tradeName || ''}`, q)))
-  }, [list, query])
+    return list.filter((s) => {
+      if (filter === 'open' && !(s.openAmount > 0)) return false
+      if (filter === 'bought' && !s.invoiceCount) return false
+      if (filter === 'none' && s.invoiceCount) return false
+      if (!q) return true
+      return onlyDoc ? s.document.includes(digits) : matchesName(`${s.name} ${s.tradeName || ''}`, q)
+    })
+  }, [list, query, filter])
+
+  const openCount = (list || []).filter((s) => s.openAmount > 0).length
 
   // ↑ ↓ e Enter na busca para abrir o fornecedor marcado
   const searchRef = useRef(null)
   const listRef = useRef(null)
-  const nav = useListKeys({ items: shown, onOpen: setEditing, resetKey: query, hasQuery: !!query.trim(), listRef })
+  const nav = useListKeys({ items: shown, onOpen: setEditing, resetKey: `${query}|${filter}`, hasQuery: !!query.trim(), listRef })
   const backToSearch = () => setTimeout(() => searchRef.current?.focus(), 50)
 
   async function saved() {
@@ -79,13 +95,14 @@ export function SuppliersModal({ onClose }) {
   return (
     <>
       <div className="fixed inset-0 z-50 flex items-stretch md:items-center justify-center bg-black/50 animate-fadeIn">
-        <div className="w-full h-[100dvh] md:h-[88vh] md:max-w-5xl md:mx-6 bg-white dark:bg-gray-900 md:rounded-2xl shadow-2xl overflow-hidden flex flex-col" role="dialog" aria-label="Fornecedores">
-          <div className="shrink-0 px-4 md:px-8 pt-4 md:pt-7 pb-4 border-b border-gray-200 dark:border-gray-700">
+        <div className="w-full h-[100dvh] md:h-[88vh] md:max-w-6xl md:mx-6 bg-white dark:bg-gray-900 md:rounded-2xl shadow-2xl overflow-hidden flex flex-col" role="dialog" aria-label="Fornecedores">
+          <div className="shrink-0 px-4 md:px-8 pt-4 md:pt-7 pb-3 md:pb-4 border-b border-gray-200 dark:border-gray-700">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-3xl md:text-4xl font-bold text-gray-900 dark:text-white">Fornecedores</h2>
                 <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                  {list ? `${list.length} ${list.length === 1 ? 'fornecedor' : 'fornecedores'} · criados ao lançar notas ou cadastrados aqui` : 'Carregando…'}
+                  {list ? `${list.length} ${list.length === 1 ? 'fornecedor cadastrado' : 'fornecedores cadastrados'}` : 'Carregando…'}
+                  {openCount > 0 && <span className="text-amber-600 dark:text-amber-400"> · {openCount} com contas a pagar</span>}
                 </p>
               </div>
               <button onClick={onClose} className="p-2 -mr-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="Fechar"><FiX size={24} /></button>
@@ -108,10 +125,22 @@ export function SuppliersModal({ onClose }) {
                 <FiPlus size={20} /> Novo fornecedor
               </button>
             </div>
-            <p className="hidden lg:block mt-2 text-xs text-gray-500 dark:text-gray-400">Use <b>↑ ↓</b> para escolher e <b>Enter</b> para abrir o fornecedor.</p>
+            <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+              {FILTERS.map(([id, label]) => (
+                <button
+                  key={id}
+                  onClick={() => setFilter(id)}
+                  className={`shrink-0 px-3.5 py-1.5 rounded-full text-sm font-medium ${filter === id ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`}
+                >
+                  {label}
+                </button>
+              ))}
+              <span className="hidden lg:inline ml-auto shrink-0 text-xs text-gray-500 dark:text-gray-400">Use <b>↑ ↓</b> para escolher e <b>Enter</b> para abrir</span>
+            </div>
           </div>
 
-          <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-3 md:p-6">
+          {/* Lista */}
+          <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto bg-gray-50 dark:bg-gray-900">
             {!list ? (
               <p className="p-10 text-center text-gray-500">Carregando fornecedores…</p>
             ) : shown.length === 0 ? (
@@ -120,38 +149,88 @@ export function SuppliersModal({ onClose }) {
                 {list.length === 0 ? 'Nenhum fornecedor ainda. Eles aparecem aqui ao lançar uma nota de entrada.' : 'Nenhum fornecedor encontrado.'}
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {shown.map((s, idx) => (
-                  <button
-                    key={s.id}
-                    data-idx={idx}
-                    onClick={() => setEditing(s)}
-                    className={`text-left rounded-xl shadow-sm p-4 md:p-5 border-2 scroll-my-3 ${idx === nav.active ? 'border-green-600 bg-green-50 dark:bg-green-900/30' : 'border-transparent bg-white dark:bg-gray-800 hover:border-green-600'}`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-gray-900 dark:text-white">{s.tradeName || s.name}</p>
-                        {s.tradeName && <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{s.name}</p>}
-                        <p className="text-sm text-gray-600 dark:text-gray-300 tabular-nums mt-0.5">
-                          {s.document.length === 11 ? 'CPF' : 'CNPJ'} {fmtDoc(s.document)}{s.uf ? ` · ${s.uf}` : ''}{s.stateReg ? ` · IE ${s.stateReg}` : ''}
-                        </p>
+              <>
+                {/* PC: tabela */}
+                <table className="hidden lg:table w-full text-sm">
+                  <thead className="sticky top-0 z-10 bg-white dark:bg-gray-800 text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400 shadow-sm">
+                    <tr>
+                      <th className="text-left font-medium px-8 py-3">Fornecedor</th>
+                      <th className="text-left font-medium px-3 py-3">CNPJ / CPF</th>
+                      <th className="text-left font-medium px-3 py-3">Contato</th>
+                      <th className="text-right font-medium px-3 py-3">Notas</th>
+                      <th className="text-right font-medium px-3 py-3">Comprado</th>
+                      <th className="text-right font-medium px-3 py-3">A pagar</th>
+                      <th className="px-4 py-3"><span className="sr-only">Editar</span></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 dark:divide-gray-700 bg-white dark:bg-gray-800">
+                    {shown.map((s, idx) => (
+                      <tr
+                        key={s.id}
+                        data-idx={idx}
+                        aria-selected={idx === nav.active}
+                        onClick={() => setEditing(s)}
+                        className={`cursor-pointer scroll-mt-12 ${idx === nav.active ? 'bg-green-50 dark:bg-green-900/30 shadow-[inset_4px_0_0_#16a34a]' : 'hover:bg-green-50/60 dark:hover:bg-gray-700/60'}`}
+                      >
+                        <td className="px-8 py-3 align-top max-w-sm">
+                          <p className="font-semibold text-gray-900 dark:text-white">{s.tradeName || s.name}</p>
+                          {s.tradeName && <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{s.name}</p>}
+                          {s.notes && <p className="text-xs text-gray-400 italic truncate" title={s.notes}>Obs.: {s.notes}</p>}
+                        </td>
+                        <td className="px-3 py-3 align-top tabular-nums whitespace-nowrap">
+                          <p>{fmtDoc(s.document)}</p>
+                          <p className="text-xs text-gray-500">{[s.uf, s.stateReg && `IE ${s.stateReg}`].filter(Boolean).join(' · ') || '—'}</p>
+                        </td>
+                        <td className="px-3 py-3 align-top text-gray-600 dark:text-gray-300">
+                          {s.phone || s.email ? (
+                            <>
+                              {s.phone && <p className="flex items-center gap-1.5 whitespace-nowrap"><FiPhone size={12} /> {phoneMask(s.phone)}</p>}
+                              {s.email && <p className="flex items-center gap-1.5 text-xs max-w-[14rem]"><FiMail size={12} className="shrink-0" /> <span className="truncate">{s.email}</span></p>}
+                            </>
+                          ) : <span className="text-gray-400">—</span>}
+                        </td>
+                        <td className="px-3 py-3 align-top text-right tabular-nums">
+                          <p className="font-semibold">{s.invoiceCount}</p>
+                          {s.lastPurchaseAt && <p className="text-xs text-gray-500">última {dateBr(s.lastPurchaseAt)}</p>}
+                        </td>
+                        <td className="px-3 py-3 align-top text-right tabular-nums font-semibold">{brl(s.totalPurchased)}</td>
+                        <td className={`px-3 py-3 align-top text-right tabular-nums font-semibold ${s.openAmount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'}`}>{brl(s.openAmount)}</td>
+                        <td className="px-4 py-3 align-top text-right"><FiEdit2 className="inline text-gray-400" size={16} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {/* Tablet e celular: cartões */}
+                <div className="lg:hidden p-3 md:p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {shown.map((s, idx) => (
+                    <button key={s.id} data-idx={idx} onClick={() => setEditing(s)} className={`text-left rounded-xl bg-white dark:bg-gray-800 shadow-sm p-4 border-2 ${idx === nav.active ? 'border-green-600' : 'border-transparent'}`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-gray-900 dark:text-white">{s.tradeName || s.name}</p>
+                          {s.tradeName && <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{s.name}</p>}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className={`font-bold tabular-nums ${s.openAmount > 0 ? 'text-amber-600 dark:text-amber-400' : ''}`}>{brl(s.openAmount)}</p>
+                          <p className="text-xs text-gray-500">a pagar</p>
+                        </div>
                       </div>
-                      <FiEdit2 className="shrink-0 text-gray-400 mt-1" size={16} />
-                    </div>
-                    {(s.phone || s.email) && (
-                      <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-600 dark:text-gray-300">
-                        {s.phone && <span className="flex items-center gap-1.5"><FiPhone size={13} /> {phoneMask(s.phone)}</span>}
-                        {s.email && <span className="flex items-center gap-1.5 min-w-0"><FiMail size={13} /> <span className="truncate">{s.email}</span></span>}
-                      </p>
-                    )}
-                    <dl className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-700 grid grid-cols-3 gap-2 text-xs">
-                      <div><dt className="text-gray-400">Notas</dt><dd className="font-semibold text-gray-800 dark:text-gray-100">{s.invoiceCount}{s.lastPurchaseAt ? <span className="font-normal text-gray-500"> · última {dateBr(s.lastPurchaseAt)}</span> : ''}</dd></div>
-                      <div><dt className="text-gray-400">Comprado</dt><dd className="font-semibold text-gray-800 dark:text-gray-100 tabular-nums">{brl(s.totalPurchased)}</dd></div>
-                      <div><dt className="text-gray-400">A pagar</dt><dd className={`font-semibold tabular-nums ${s.openAmount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-800 dark:text-gray-100'}`}>{brl(s.openAmount)}</dd></div>
-                    </dl>
-                  </button>
-                ))}
-              </div>
+                      <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                        <Info label={s.document.length === 11 ? 'CPF' : 'CNPJ'} value={fmtDoc(s.document)} />
+                        <Info label="UF / IE" value={[s.uf, s.stateReg].filter(Boolean).join(' · ') || '—'} />
+                        <Info label="Telefone" value={s.phone ? phoneMask(s.phone) : '—'} />
+                        <Info label="E-mail" value={s.email || '—'} />
+                        <Info label="Notas" value={`${s.invoiceCount}${s.lastPurchaseAt ? ` · última ${dateBr(s.lastPurchaseAt)}` : ''}`} />
+                        <Info label="Comprado" value={brl(s.totalPurchased)} />
+                        {s.notes && <div className="col-span-2"><Info label="Observação" value={s.notes} /></div>}
+                      </dl>
+                      <div className="mt-3 flex justify-end">
+                        <span className="flex items-center gap-1 text-xs text-gray-400"><FiEdit2 size={13} /> Editar</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -172,6 +251,7 @@ function SupplierForm({ supplier, onClose, onSaved }) {
     uf: supplier?.uf || '',
     phone: supplier?.phone ? phoneMask(supplier.phone) : '',
     email: supplier?.email || '',
+    notes: supplier?.notes || '',
   }))
   const [saving, setSaving] = useState(false)
   const firstRef = useRef(null)
@@ -251,8 +331,29 @@ function SupplierForm({ supplier, onClose, onSaved }) {
             <input id="pdv-s-email" type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} className={input} maxLength={191} />
           </div>
         </div>
+        <div>
+          <label className={label} htmlFor="pdv-s-notes">Observação {opt}</label>
+          <textarea
+            id="pdv-s-notes"
+            rows={3}
+            value={form.notes}
+            onChange={(e) => set({ notes: e.target.value })}
+            className={`${input} resize-y`}
+            maxLength={2000}
+            placeholder="Ex.: vendedor, dia de entrega, pedido mínimo, condições de pagamento"
+          />
+        </div>
         <button type="submit" className="hidden" />
       </form>
     </PdvModal>
+  )
+}
+
+function Info({ label, value }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-gray-400">{label}</dt>
+      <dd className="truncate text-gray-700 dark:text-gray-200">{value}</dd>
+    </div>
   )
 }
