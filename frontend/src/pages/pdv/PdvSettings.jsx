@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import toast from 'react-hot-toast'
 import {
-  FiX, FiShield, FiSmartphone, FiFileText, FiUpload, FiEye, FiEyeOff, FiCheckCircle, FiAlertTriangle, FiLock, FiTrash2, FiDownload, FiMoon, FiSun, FiType,
+  FiX, FiShield, FiSmartphone, FiFileText, FiUpload, FiEye, FiEyeOff, FiCheckCircle, FiAlertTriangle, FiLock, FiTrash2, FiDownload,
 } from 'react-icons/fi'
 import api from '../../services/api.js'
 
@@ -272,10 +272,8 @@ function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk
             <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Menos brilho no balcão à noite.</p>
           </div>
           <button type="button" role="switch" aria-checked={dark} aria-label="Tema escuro" onClick={onToggleTheme}
-            className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${dark ? 'bg-green-500' : 'bg-gray-300'}`}>
-            <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform flex items-center justify-center ${dark ? 'translate-x-5' : ''}`}>
-              {dark ? <FiMoon size={11} className="text-gray-700" /> : <FiSun size={11} className="text-amber-500" />}
-            </span>
+            className={`relative shrink-0 w-12 h-7 rounded-full transition-colors ${dark ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-600'}`}>
+            <span className={`absolute top-0.5 left-0.5 w-6 h-6 bg-white rounded-full shadow transition-transform ${dark ? 'translate-x-5' : ''}`} />
           </button>
         </div>
         <div className="flex items-center justify-between gap-4 p-4 md:p-5">
@@ -286,10 +284,8 @@ function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk
             </p>
           </div>
           <button type="button" role="switch" aria-checked={!!vkEnabled} aria-label="Teclado virtual" onClick={onToggleVk}
-            className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${vkEnabled ? 'bg-green-500' : 'bg-gray-300'}`}>
-            <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform flex items-center justify-center ${vkEnabled ? 'translate-x-5' : ''}`}>
-              <FiType size={11} className={vkEnabled ? 'text-green-600' : 'text-gray-400'} />
-            </span>
+            className={`relative shrink-0 w-12 h-7 rounded-full transition-colors ${vkEnabled ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-600'}`}>
+            <span className={`absolute top-0.5 left-0.5 w-6 h-6 bg-white rounded-full shadow transition-transform ${vkEnabled ? 'translate-x-5' : ''}`} />
           </button>
         </div>
       </div>
