@@ -302,7 +302,7 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
                   autoComplete="off"
                   inputMode="numeric"
                   placeholder="0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000"
-                  className="flex-1 min-w-0 px-4 py-3.5 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-900 text-base md:text-lg tabular-nums tracking-wide focus:outline-none focus:ring-4 focus:ring-green-600/20"
+                  className="flex-1 min-w-0 px-4 py-3.5 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-900 text-base md:text-lg tabular-nums focus:outline-none focus:ring-4 focus:ring-green-600/20"
                 />
                 <div className="flex gap-2 sm:contents">
                 <button type="button" onClick={() => setScanning(true)} className="flex-1 sm:flex-none shrink-0 flex items-center justify-center px-4 py-3 sm:py-0 rounded-xl bg-gray-900 dark:bg-gray-700 text-white" title="Ler pela câmera" aria-label="Ler pela câmera">
