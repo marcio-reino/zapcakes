@@ -11,6 +11,16 @@ export const brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'cur
 export const kg = (v) => `${(Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`
 export const round2 = (v) => Math.round(v * 100) / 100
 
+// Busca por nome sem diferenciar acento nem maiúscula: "pao" acha "Pão", "acucar" acha "Açúcar" e vice-versa.
+// Cada palavra digitada precisa aparecer no nome, em qualquer ordem ("bolo choc" acha "Bolo de chocolate").
+export const searchText = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+export function matchesName(name, query) {
+  const words = searchText(query).split(/\s+/).filter(Boolean)
+  if (!words.length) return false
+  const target = searchText(name)
+  return words.every((w) => target.includes(w))
+}
+
 // Cor da faixa lateral de cada categoria nos botões de produto (pela ordem da categoria)
 const CATEGORY_PALETTE = [
   'border-l-amber-500', 'border-l-orange-500', 'border-l-pink-500', 'border-l-sky-500',

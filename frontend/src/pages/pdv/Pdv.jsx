@@ -10,7 +10,7 @@ import { useTheme } from '../../contexts/ThemeContext.jsx'
 import { useAuth } from '../../contexts/AuthContext.jsx'
 import api from '../../services/api.js'
 import logo from '../../assets/logo.svg'
-import { PAYMENT_METHODS, brl, kg, round2, parseScaleLabel, categoryColor } from './pdvUtils.js'
+import { PAYMENT_METHODS, brl, kg, round2, parseScaleLabel, categoryColor, matchesName } from './pdvUtils.js'
 import { PaymentModal, WeightModal, CashMoveModal, METHOD_ICONS } from './PdvModals.jsx'
 import { CameraOverlay } from './PdvCamera.jsx'
 import { OpenCashScreen, CloseCashScreen } from './PdvCashScreens.jsx'
@@ -220,7 +220,7 @@ export default function Pdv() {
     const label = parseScaleLabel(code, products)
     if (label) { setNotFound(''); addItem(label.product, label.weight, label.total); setQuery(''); return }
 
-    const byName = products.filter((p) => p.name.toLowerCase().includes(code.toLowerCase()))
+    const byName = products.filter((p) => matchesName(p.name, code))
     if (byName.length === 1) { pickProduct(byName[0]); return }
     if (byName.length > 1) { toast.error('Mais de um produto encontrado. Escolha na lista.'); return }
 
@@ -368,7 +368,7 @@ export default function Pdv() {
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (q.length < 2 || /^\d+$/.test(q) || /^\d+\s*[*xX]/.test(q)) return []
-    return products.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 8)
+    return products.filter((p) => matchesName(p.name, q)).slice(0, 8)
   }, [query, products])
 
   // Item marcado na lista de sugestões (setas ↑ ↓ + Enter)
