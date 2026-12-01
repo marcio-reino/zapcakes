@@ -25,7 +25,7 @@ function parseDate(str) {
   return { year: y, month: m - 1, day: d }
 }
 
-export default function DatePicker({ value, onChange, placeholder = 'Selecionar data', className = '' }) {
+export default function DatePicker({ value, onChange, placeholder = 'Selecionar data', className = '', id, ariaLabel }) {
   const [open, setOpen] = useState(false)
   const parsed = parseDate(value)
   const today = new Date()
@@ -84,6 +84,8 @@ export default function DatePicker({ value, onChange, placeholder = 'Selecionar 
     <div className="relative" ref={ref}>
       <button
         type="button"
+        id={id}
+        aria-label={ariaLabel}
         onClick={() => {
           if (!open && ref.current) {
             const rect = ref.current.getBoundingClientRect()

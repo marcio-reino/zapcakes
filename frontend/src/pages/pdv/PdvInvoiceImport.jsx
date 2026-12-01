@@ -5,6 +5,7 @@ import {
 } from 'react-icons/fi'
 import { LuScanBarcode } from 'react-icons/lu'
 import api from '../../services/api.js'
+import DatePicker from '../../components/DatePicker.jsx'
 import { CameraOverlay } from './PdvCamera.jsx'
 import { brl } from './pdvUtils.js'
 
@@ -420,11 +421,11 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
                 <span className="block text-sm text-gray-500 dark:text-gray-400 mb-1">Data de emissão</span>
                 {mode === 'XML'
                   ? <p className="py-3 text-lg font-semibold">{ymdToBr(nota?.issuedAt) || '—'}</p>
-                  : <input type="date" value={manual.issuedAt} onChange={(e) => setManual((m) => ({ ...m, issuedAt: e.target.value }))} className="w-full px-3 py-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900" />}
+                  : <DatePicker value={manual.issuedAt} onChange={(v) => setManual((m) => ({ ...m, issuedAt: v }))} placeholder="Data de emissão" ariaLabel="Data de emissão" className="w-full !min-w-0 !rounded-xl" />}
               </div>
               <div>
                 <label htmlFor="pdv-nf-entry" className="block text-sm text-gray-500 dark:text-gray-400 mb-1">Data de entrada</label>
-                <input id="pdv-nf-entry" type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} className="w-full px-3 py-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900" />
+                <DatePicker id="pdv-nf-entry" value={entryDate} onChange={setEntryDate} placeholder="Data de entrada" className="w-full !min-w-0 !rounded-xl" />
               </div>
               <div>
                 <span className="block text-sm text-gray-500 dark:text-gray-400 mb-1">Total da nota</span>
@@ -454,7 +455,13 @@ export function PdvInvoiceImport({ onClose, onPosted }) {
                     {installments.map((p, idx) => (
                       <div key={idx} className="grid grid-cols-[1.75rem_1fr_1fr_2rem] sm:grid-cols-[3rem_1fr_1fr_2.5rem] items-center gap-2 sm:gap-3">
                         <span className="text-sm text-gray-500 tabular-nums">{idx + 1}ª</span>
-                        <input type="date" aria-label={`Vencimento da parcela ${idx + 1}`} value={p.dueDate} onChange={(e) => setInstallments((l) => l.map((x, j) => (j === idx ? { ...x, dueDate: e.target.value } : x)))} className={`px-3 py-2.5 rounded-xl border bg-white dark:bg-gray-900 ${p.dueDate ? 'border-gray-300 dark:border-gray-600' : 'border-amber-500'}`} />
+                        <DatePicker
+                          ariaLabel={`Vencimento da parcela ${idx + 1}`}
+                          value={p.dueDate}
+                          onChange={(v) => setInstallments((l) => l.map((x, j) => (j === idx ? { ...x, dueDate: v } : x)))}
+                          placeholder="Vencimento"
+                          className={`w-full !min-w-0 !rounded-xl !py-2.5 ${p.dueDate ? '' : '!border-amber-500'}`}
+                        />
                         <div className="relative">
                           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">R$</span>
                           <input inputMode="numeric" aria-label={`Valor da parcela ${idx + 1}`} value={p.amount} onChange={(e) => setInstallments((l) => l.map((x, j) => (j === idx ? { ...x, amount: moneyMask(e.target.value) } : x)))} className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900" />
