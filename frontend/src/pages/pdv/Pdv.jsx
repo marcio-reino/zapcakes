@@ -535,7 +535,8 @@ export default function Pdv() {
                     enterKeyHint="search"
                     className="w-full pl-11 md:pl-14 pr-3 md:pr-4 py-3 md:py-4 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-800 text-base md:text-lg shadow-sm focus:outline-none focus:ring-4 focus:ring-green-600/20"
                   />
-                  {suggestions.length > 0 && !(vkEnabled && vkOpen) && (
+                  {/* Com o teclado virtual aberto, a lista continua aqui e passa por trás do teclado (z-20 < z-30) */}
+                  {suggestions.length > 0 && (
                     <div id="pdv-suggestions" role="listbox" className="absolute z-20 left-0 right-0 top-full mt-1 rounded-xl bg-white dark:bg-gray-800 shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
                       {suggestions.map((p, idx) => (
                         <button
@@ -653,9 +654,6 @@ export default function Pdv() {
                   onBackspace={() => setQuery((q) => q.slice(0, -1))}
                   onEnter={vkEnter}
                   onClose={() => { setVkOpen(false); scanRef.current?.blur() }}
-                  suggestions={suggestions}
-                  activeIdx={activeIdx}
-                  onPick={pickProduct}
                 />
               </div>
             )}

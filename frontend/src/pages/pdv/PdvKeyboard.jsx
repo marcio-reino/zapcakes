@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { FiDelete, FiArrowUp, FiChevronDown, FiSearch } from 'react-icons/fi'
-import { brl } from './pdvUtils.js'
 
 // Teclado virtual do PDV (padrão brasileiro ABNT2), para tablet: abre no pé da coluna da venda,
 // acima da barra de atalhos, no lugar do teclado do aparelho. Quem usa define a posição (className).
@@ -30,7 +29,7 @@ export function composeKey(pending, ch) {
   return ch === ' ' ? pending : pending + ch
 }
 
-export function VirtualKeyboard({ onKey, onBackspace, onEnter, onClose, suggestions = [], activeIdx = 0, onPick, className = '' }) {
+export function VirtualKeyboard({ onKey, onBackspace, onEnter, onClose, className = '' }) {
   const [shift, setShift] = useState(false)
   const [pending, setPending] = useState(null)
 
@@ -57,23 +56,6 @@ export function VirtualKeyboard({ onKey, onBackspace, onEnter, onClose, suggesti
       onMouseDown={(e) => e.preventDefault()}
       className={`${className} rounded-2xl bg-gray-100/95 dark:bg-gray-900/95 backdrop-blur border border-gray-200 dark:border-gray-700 shadow-2xl p-2 md:p-3 animate-fadeIn`}
     >
-      {/* Produtos encontrados enquanto digita: toque para lançar */}
-      {suggestions.length > 0 && (
-        <div className="flex gap-2 overflow-x-auto pb-2 mb-1 -mx-1 px-1">
-          {suggestions.map((p, idx) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => onPick(p)}
-              className={`shrink-0 max-w-[16rem] flex items-center gap-2 px-4 py-2.5 rounded-xl text-left border-2 ${idx === activeIdx ? 'border-green-600 bg-green-50 dark:bg-green-900/40' : 'border-transparent bg-white dark:bg-gray-800'}`}
-            >
-              <span className="truncate font-medium">{p.name}</span>
-              <span className="shrink-0 text-sm text-gray-500 dark:text-gray-400">{brl(p.price)}{p.soldBy === 'KG' ? '/kg' : ''}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
       <div className="space-y-1.5 md:space-y-2">
         {ROWS.map((row, r) => (
           <div key={r} className="flex gap-1.5 md:gap-2">
