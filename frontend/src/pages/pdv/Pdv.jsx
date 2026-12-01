@@ -535,17 +535,6 @@ export default function Pdv() {
                     enterKeyHint="search"
                     className="w-full pl-11 md:pl-14 pr-3 md:pr-4 py-3 md:py-4 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-800 text-base md:text-lg shadow-sm focus:outline-none focus:ring-4 focus:ring-green-600/20"
                   />
-                  {vkEnabled && vkOpen && (
-                    <VirtualKeyboard
-                      onKey={(ch) => { setQuery((q) => q + ch); setNotFound('') }}
-                      onBackspace={() => setQuery((q) => q.slice(0, -1))}
-                      onEnter={vkEnter}
-                      onClose={() => { setVkOpen(false); scanRef.current?.blur() }}
-                      suggestions={suggestions}
-                      activeIdx={activeIdx}
-                      onPick={pickProduct}
-                    />
-                  )}
                   {suggestions.length > 0 && !(vkEnabled && vkOpen) && (
                     <div id="pdv-suggestions" role="listbox" className="absolute z-20 left-0 right-0 top-full mt-1 rounded-xl bg-white dark:bg-gray-800 shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
                       {suggestions.map((p, idx) => (
@@ -654,6 +643,22 @@ export default function Pdv() {
                 )}
               </div>
             </div>
+
+            {/* Teclado virtual: no pé da coluna, logo acima da barra de atalhos (no tablet, acima do rodapé) */}
+            {vkEnabled && vkOpen && (
+              <div className="relative h-0 shrink-0">
+                <VirtualKeyboard
+                  className="absolute z-30 bottom-2 left-3 right-3 md:left-5 md:right-5"
+                  onKey={(ch) => { setQuery((q) => q + ch); setNotFound('') }}
+                  onBackspace={() => setQuery((q) => q.slice(0, -1))}
+                  onEnter={vkEnter}
+                  onClose={() => { setVkOpen(false); scanRef.current?.blur() }}
+                  suggestions={suggestions}
+                  activeIdx={activeIdx}
+                  onPick={pickProduct}
+                />
+              </div>
+            )}
 
             {/* Atalhos (só com teclado, no PC) */}
             <div className="hidden lg:flex shrink-0 flex-wrap gap-x-6 gap-y-1 px-5 py-2.5 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-400">

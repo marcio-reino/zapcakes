@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { FiDelete, FiArrowUp, FiChevronDown, FiSearch } from 'react-icons/fi'
 import { brl } from './pdvUtils.js'
 
-// Teclado virtual do PDV (padrão brasileiro ABNT2), para tablet: abre logo abaixo do campo de busca,
-// por cima dos itens da venda, no lugar do teclado do aparelho.
+// Teclado virtual do PDV (padrão brasileiro ABNT2), para tablet: abre no pé da coluna da venda,
+// acima da barra de atalhos, no lugar do teclado do aparelho. Quem usa define a posição (className).
 // Acentos como no teclado físico: ´ ~ (e com ⇧: ` ^) e depois a letra.
 
 const ROWS = [
@@ -30,7 +30,7 @@ export function composeKey(pending, ch) {
   return ch === ' ' ? pending : pending + ch
 }
 
-export function VirtualKeyboard({ onKey, onBackspace, onEnter, onClose, suggestions = [], activeIdx = 0, onPick }) {
+export function VirtualKeyboard({ onKey, onBackspace, onEnter, onClose, suggestions = [], activeIdx = 0, onPick, className = '' }) {
   const [shift, setShift] = useState(false)
   const [pending, setPending] = useState(null)
 
@@ -55,7 +55,7 @@ export function VirtualKeyboard({ onKey, onBackspace, onEnter, onClose, suggesti
       // Não tira o foco do campo de busca ao tocar nas teclas
       onPointerDown={(e) => e.preventDefault()}
       onMouseDown={(e) => e.preventDefault()}
-      className="absolute z-30 left-0 right-0 top-full mt-2 rounded-2xl bg-gray-100/95 dark:bg-gray-900/95 backdrop-blur border border-gray-200 dark:border-gray-700 shadow-2xl p-2 md:p-3 animate-slideDown"
+      className={`${className} rounded-2xl bg-gray-100/95 dark:bg-gray-900/95 backdrop-blur border border-gray-200 dark:border-gray-700 shadow-2xl p-2 md:p-3 animate-fadeIn`}
     >
       {/* Produtos encontrados enquanto digita: toque para lançar */}
       {suggestions.length > 0 && (
