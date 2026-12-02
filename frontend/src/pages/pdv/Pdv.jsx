@@ -1,9 +1,8 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   FiCamera, FiMoreVertical, FiTrash2, FiMinus, FiPlus, FiCloud, FiCloudOff, FiRefreshCw,
-  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiSettings, FiLock, FiMoon, FiSun, FiLogOut, FiSearch,
+  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiSettings, FiLock, FiMoon, FiSun, FiSearch,
   FiChevronDown, FiChevronLeft, FiCalendar,
 } from 'react-icons/fi'
 import { LuScanBarcode, LuScale, LuPackagePlus, LuPackage, LuFileInput, LuTruck } from 'react-icons/lu'
@@ -573,10 +572,6 @@ export default function Pdv() {
                 )}
                 <MenuItem icon={FiSettings} label="Configurações" onClick={() => { setMenuOpen(false); setModal({ type: 'settings' }) }} />
                 <MenuItem icon={dark ? FiSun : FiMoon} label={dark ? 'Tema claro' : 'Tema escuro'} onClick={() => { setMenuOpen(false); toggleTheme() }} />
-                <hr className="my-2 border-gray-200 dark:border-gray-700" />
-                <Link to="/client" className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-100 dark:hover:bg-gray-700">
-                  <FiLogOut size={18} className="text-gray-500" /> Sair do PDV
-                </Link>
               </div>
               {financeOpen && financePos && (
                 <div
