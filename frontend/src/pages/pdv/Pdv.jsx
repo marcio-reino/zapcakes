@@ -32,6 +32,16 @@ import { VirtualKeyboard } from './PdvKeyboard.jsx'
 const VK_KEY = 'pdv.vkeyboard'
 const readVk = () => { try { return localStorage.getItem(VK_KEY) === '1' } catch { return false } }
 
+// Escala da tela do PDV (Configurações → Aplicativo), por aparelho: aumenta letras, botões e cards juntos
+export const PDV_SCALES = [80, 90, 100, 110, 115, 120]
+const SCALE_KEY = 'pdv.scale'
+const readScale = () => {
+  try {
+    const v = Number(localStorage.getItem(SCALE_KEY))
+    return PDV_SCALES.includes(v) ? v : 100
+  } catch { return 100 }
+}
+
 // PDV (versão PC). Os produtos vêm do cadastro de Produtos do painel (ativos e com "Mostrar no PDV").
 // Caixa (abertura, sangria/suprimento, fechamento) e vendas são gravados no servidor.
 
@@ -187,6 +197,17 @@ export default function Pdv() {
       return !v
     })
   }, [])
+  // Escala: o tamanho base do texto (rem) muda só enquanto o PDV está aberto; tudo cresce junto
+  const [scale, setScaleState] = useState(readScale)
+  const setScale = useCallback((v) => {
+    setScaleState(v)
+    try { localStorage.setItem(SCALE_KEY, String(v)) } catch { /* sem armazenamento */ }
+  }, [])
+  useEffect(() => {
+    const root = document.documentElement
+    root.style.fontSize = scale === 100 ? '' : `${scale}%`
+    return () => { root.style.fontSize = '' }
+  }, [scale])
   const [now, setNow] = useState(new Date())
   const openPayables = useCallback(() => { toast.dismiss(); setModal({ type: 'payables' }) }, [])
   usePayablesDailyAlert(payables, user?.id, openPayables)
@@ -874,6 +895,7 @@ export default function Pdv() {
       {modal?.type === 'install' && <InstallHelpModal platform={app.platform} onClose={closeModal} />}
       {modal?.type === 'settings' && (
         <SettingsModal app={app} dark={dark} onToggleTheme={toggleTheme} onClose={closeModal} vkEnabled={vkEnabled} onToggleVk={toggleVk}
+          scale={scale} scales={PDV_SCALES} onScale={setScale}
           onInstall={async () => { const r = await app.install(); if (r === null) setModal({ type: 'install' }); else if (r) toast.success('PDV instalado') }} />
       )}
       {modal?.type === 'sales' && session && (

@@ -23,7 +23,7 @@ const fmtDoc = (d) => {
 }
 const dateBr = (d) => (d ? new Date(d).toLocaleDateString('pt-BR') : '')
 
-export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk }) {
+export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk, scale, scales, onScale }) {
   const [section, setSection] = useState(FIRST_SECTION)
 
   useEffect(() => {
@@ -68,7 +68,7 @@ export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall, vk
           </header>
           <div className="flex-1 min-h-0 overflow-y-auto px-5 md:px-8 pb-8">
             {section === 'certificate' && <CertificateSection />}
-            {section === 'app' && <AppSection app={app} dark={dark} onToggleTheme={onToggleTheme} onInstall={onInstall} vkEnabled={vkEnabled} onToggleVk={onToggleVk} />}
+            {section === 'app' && <AppSection app={app} dark={dark} onToggleTheme={onToggleTheme} onInstall={onInstall} vkEnabled={vkEnabled} onToggleVk={onToggleVk} scale={scale} scales={scales} onScale={onScale} />}
           </div>
         </main>
       </div>
@@ -249,7 +249,7 @@ function CertificateForm({ replacing, onCancel, onSaved }) {
 // ---------------------------------------------------------------------------
 // Aplicativo (instalar e tema)
 // ---------------------------------------------------------------------------
-function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk }) {
+function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk, scale = 100, scales = [], onScale }) {
   return (
     <section className="space-y-6 max-w-2xl">
       <div>
@@ -276,6 +276,31 @@ function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk
             <span className={`absolute top-0.5 left-0.5 w-6 h-6 bg-white rounded-full shadow transition-transform ${dark ? 'translate-x-5' : ''}`} />
           </button>
         </div>
+        {scales.length > 0 && (
+          <div className="p-4 md:p-5">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="font-semibold text-gray-900 dark:text-white">Tamanho da tela</p>
+                <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Aumenta letras, botões e cards do PDV. Útil em tablet grande. Vale só para este aparelho.</p>
+              </div>
+              <span className="shrink-0 text-lg font-bold tabular-nums text-gray-900 dark:text-white">{scale}%</span>
+            </div>
+            <div className="mt-3 grid grid-cols-3 sm:grid-cols-6 gap-2" role="radiogroup" aria-label="Tamanho da tela">
+              {scales.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  role="radio"
+                  aria-checked={scale === s}
+                  onClick={() => onScale(s)}
+                  className={`py-2.5 rounded-lg border-2 font-semibold tabular-nums ${scale === s ? 'border-green-600 bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-green-400'}`}
+                >
+                  {s}%{s === 100 && <span className="block text-[10px] font-normal opacity-70 leading-none">padrão</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="flex items-center justify-between gap-4 p-4 md:p-5">
           <div>
             <p className="font-semibold text-gray-900 dark:text-white">Teclado virtual</p>
