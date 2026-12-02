@@ -213,18 +213,29 @@ export function CategoryProductsModal({ category, products, color, inCart, cartC
   )
 }
 
-// Janelinha de quantidade: atalhos (1, 3, 5... 50) ou − / + e digitar
-function QuantityPicker({ product, onCancel, onConfirm }) {
+// Janelinha de quantidade: atalhos (1, 3, 5... 50) ou − / + e digitar.
+// Também abre ao bipar um código de barras na tela de vendas.
+export function QuantityPicker({ product, onCancel, onConfirm }) {
   const [qty, setQty] = useState(1)
   const set = (v) => setQty(Math.max(1, Math.min(999, Math.floor(Number(v) || 0))))
 
   useEffect(() => {
     function onKey(e) {
       if (e.key === 'Enter') { e.preventDefault(); onConfirm(qty) }
+      else if (e.key === 'Escape') { e.preventDefault(); onCancel() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [qty, onConfirm])
+  }, [qty, onConfirm, onCancel])
+
+  // No PC (leitor de código de barras e teclado): o número já vem selecionado para digitar a quantidade.
+  // No tablet não foca, para não abrir o teclado do aparelho.
+  const inputRef = useRef(null)
+  useEffect(() => {
+    if (window.matchMedia?.('(pointer: coarse)').matches) return
+    const t = setTimeout(() => { inputRef.current?.focus(); inputRef.current?.select() }, 30)
+    return () => clearTimeout(t)
+  }, [])
 
   return (
     <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/40 p-4 animate-fadeIn" onClick={onCancel}>
@@ -249,6 +260,7 @@ function QuantityPicker({ product, onCancel, onConfirm }) {
         <div className="mt-4 flex items-center gap-2">
           <button onClick={() => set(qty - 1)} className="w-14 h-14 rounded-xl bg-gray-100 dark:bg-gray-700 flex items-center justify-center" aria-label="Diminuir"><FiMinus size={22} /></button>
           <input
+            ref={inputRef}
             inputMode="numeric"
             value={qty}
             onChange={(e) => set(e.target.value.replace(/\D/g, ''))}

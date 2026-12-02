@@ -26,7 +26,7 @@ import { SettingsModal } from './PdvSettings.jsx'
 import { ProductsModal } from './PdvProducts.jsx'
 import { SuppliersModal } from './PdvSuppliers.jsx'
 import { OrderCustomerModal } from './PdvOrderCustomer.jsx'
-import { CategoryProductsModal } from './PdvCategoryProducts.jsx'
+import { CategoryProductsModal, QuantityPicker } from './PdvCategoryProducts.jsx'
 import { VirtualKeyboard } from './PdvKeyboard.jsx'
 
 const VK_KEY = 'pdv.vkeyboard'
@@ -265,15 +265,28 @@ export default function Pdv() {
     const mult = text.match(/^(\d+)\s*[*xX]\s*(.+)$/)
     if (mult) { qty = Number(mult[1]); code = mult[2].trim() }
 
-    const byBarcode = products.find((p) => p.barcode && p.barcode === code)
-    if (byBarcode) {
+    // Produto achado pelo código: por quilo pede o peso; por unidade abre a quantidade
+    // (com "3*código" a quantidade já veio digitada e entra direto)
+    const found = (product) => {
       setNotFound('')
-      if (byBarcode.soldBy === 'KG') { setQuery(''); setModal({ type: 'weight', product: byBarcode }); return }
-      addItem(byBarcode, qty); setQuery(''); return
+      setQuery('')
+      if (product.soldBy === 'KG') setModal({ type: 'weight', product })
+      else if (mult) addItem(product, qty)
+      else setModal({ type: 'qty', product })
     }
+
+    const byBarcode = products.find((p) => p.barcode && p.barcode === code)
+    if (byBarcode) { found(byBarcode); return }
 
     const label = parseScaleLabel(code, products)
     if (label) { setNotFound(''); addItem(label.product, label.weight, label.total); setQuery(''); return }
+
+    // NCM (8 números): só quando aponta para um produto; vários produtos costumam ter o mesmo NCM
+    if (/^\d{8}$/.test(code)) {
+      const byNcm = products.filter((p) => p.ncm === code)
+      if (byNcm.length === 1) { found(byNcm[0]); return }
+      if (byNcm.length > 1) { toast.error(`${byNcm.length} produtos com o NCM ${code}. Use o código de barras ou o nome.`); return }
+    }
 
     const byName = products.filter((p) => matchesName(p.name, code))
     if (byName.length === 1) { pickProduct(byName[0]); return }
@@ -826,6 +839,13 @@ export default function Pdv() {
         </div>
       )}
 
+      {modal?.type === 'qty' && (
+        <QuantityPicker
+          product={modal.product}
+          onCancel={closeModal}
+          onConfirm={(q) => { addItem(modal.product, q); closeModal() }}
+        />
+      )}
       {modal?.type === 'orderCustomer' && (
         <OrderCustomerModal
           onClose={closeModal}

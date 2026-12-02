@@ -9,7 +9,7 @@ export class PdvController {
         where: { userId, active: true, pdvVisible: true },
         select: {
           id: true, name: true, price: true, imageUrl: true, categoryId: true,
-          barcode: true, soldBy: true, scaleCode: true, stock: true, pdvSort: true,
+          barcode: true, soldBy: true, scaleCode: true, stock: true, pdvSort: true, ncm: true,
           category: { select: { id: true, name: true } },
         },
         // Ordem escolhida no PDV (botão Ordenar) primeiro; os sem posição depois, por nome
