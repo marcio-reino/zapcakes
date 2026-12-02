@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import {
   FiCamera, FiMoreVertical, FiTrash2, FiMinus, FiPlus, FiCloud, FiCloudOff, FiRefreshCw,
-  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiSettings, FiLock, FiMoon, FiSun, FiSearch,
+  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiSettings, FiLock, FiSearch,
   FiChevronDown, FiChevronLeft, FiCalendar,
 } from 'react-icons/fi'
 import { LuScanBarcode, LuScale, LuPackagePlus, LuPackage, LuFileInput, LuTruck } from 'react-icons/lu'
@@ -571,7 +571,6 @@ export default function Pdv() {
                   </div>
                 )}
                 <MenuItem icon={FiSettings} label="Configurações" onClick={() => { setMenuOpen(false); setModal({ type: 'settings' }) }} />
-                <MenuItem icon={dark ? FiSun : FiMoon} label={dark ? 'Tema claro' : 'Tema escuro'} onClick={() => { setMenuOpen(false); toggleTheme() }} />
               </div>
               {financeOpen && financePos && (
                 <div
