@@ -1,4 +1,5 @@
 import prisma from '../config/database.js'
+import { requireAccessPassword } from '../services/access-password.service.js'
 
 // Caixas (PDV): cadastro e situação de cada um (aberto por quem, vendas do caixa aberto, último caixa).
 // Um caixa pode estar aberto em um aparelho por vez; vários caixas podem estar abertos ao mesmo tempo.
@@ -57,6 +58,7 @@ export class PdvRegisterController {
     const id = Number(request.params.id)
     const r = await prisma.pdvRegister.findFirst({ where: { id, userId } })
     if (!r) return reply.status(404).send({ error: 'Caixa não encontrado' })
+    if (!(await requireAccessPassword(request, reply))) return reply
     const data = {}
     if (request.body?.name !== undefined) {
       data.name = cleanName(request.body.name)

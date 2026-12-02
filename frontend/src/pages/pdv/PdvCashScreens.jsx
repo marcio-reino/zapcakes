@@ -7,6 +7,7 @@ import {
 import api from '../../services/api.js'
 import { Numpad, useDigitEntry, METHOD_ICONS, PdvModal } from './PdvModals.jsx'
 import { PAYMENT_METHODS, brl, round2 } from './pdvUtils.js'
+import { usePasswordConfirm } from './PdvPasswordConfirm.jsx'
 
 const timeOf = (d) => (d ? new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '')
 const dateTimeOf = (d) => (d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '')
@@ -153,6 +154,7 @@ function OperatorsModal({ operators, onChanged, onPick, onClose }) {
   const [newName, setNewName] = useState('')
   const [editing, setEditing] = useState(null) // { id, name }
   const [busy, setBusy] = useState(false)
+  const [passwordEl, askPassword] = usePasswordConfirm()
 
   async function run(fn, okMsg) {
     if (busy) return false
@@ -176,21 +178,50 @@ function OperatorsModal({ operators, onChanged, onPick, onClose }) {
     if (!name) return toast.error('Informe o nome do operador')
     if (await run(() => api.post('/pdv/operators', { name }), 'Operador cadastrado')) setNewName('')
   }
+  // Editar, desativar/ativar e excluir pedem a senha de acesso antes de gravar
+  async function guarded(opts, okMsg) {
+    if (busy) return false
+    setBusy(true)
+    try {
+      const done = await askPassword(opts)
+      if (done) { await onChanged(); toast.success(okMsg) }
+      return done
+    } finally {
+      setBusy(false)
+    }
+  }
   async function saveEdit() {
     const name = editing.name.trim()
     if (!name) return toast.error('Informe o nome do operador')
-    if (await run(() => api.put(`/pdv/operators/${editing.id}`, { name }), 'Operador atualizado')) setEditing(null)
+    const old = operators.find((o) => o.id === editing.id)?.name
+    if (name === old) return setEditing(null)
+    const done = await guarded({
+      title: 'Renomear operador',
+      description: `${old} passa a se chamar ${name}.`,
+      confirmLabel: 'Salvar',
+      action: (password) => api.put(`/pdv/operators/${editing.id}`, { name, password }),
+    }, 'Operador atualizado')
+    if (done) setEditing(null)
   }
-  const toggle = (o) => run(() => api.put(`/pdv/operators/${o.id}`, { active: !o.active }), o.active ? 'Operador desativado' : 'Operador ativado')
-  function remove(o) {
-    const history = o.sessions ? ` Os ${o.sessions} caixa(s) que ${o.name} já abriu continuam com o nome no histórico.` : ''
-    if (!window.confirm(`Excluir o operador ${o.name}?${history}`)) return
-    run(() => api.delete(`/pdv/operators/${o.id}`), 'Operador excluído')
-  }
+  const toggle = (o) => guarded({
+    title: `${o.active ? 'Desativar' : 'Ativar'} ${o.name}`,
+    description: o.active ? 'O operador deixa de aparecer na abertura do caixa. O histórico continua.' : 'O operador volta a aparecer na abertura do caixa.',
+    confirmLabel: o.active ? 'Desativar' : 'Ativar',
+    danger: o.active,
+    action: (password) => api.put(`/pdv/operators/${o.id}`, { active: !o.active, password }),
+  }, o.active ? 'Operador desativado' : 'Operador ativado')
+  const remove = (o) => guarded({
+    title: `Excluir ${o.name}`,
+    description: o.sessions ? `Os ${o.sessions} caixa(s) que ${o.name} já abriu continuam com o nome no histórico.` : 'O operador sai do cadastro.',
+    confirmLabel: 'Excluir',
+    danger: true,
+    action: (password) => api.delete(`/pdv/operators/${o.id}`, { data: { password } }),
+  }, 'Operador excluído')
 
   const input = 'flex-1 min-w-0 px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-base focus:outline-none focus:ring-2 focus:ring-green-600'
 
   return (
+    <>
     <PdvModal title="Operadores do caixa" onClose={onClose}>
       <form onSubmit={add} className="flex gap-2">
         <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Nome do novo operador" maxLength={100} className={input} aria-label="Nome do novo operador" />
@@ -243,6 +274,8 @@ function OperatorsModal({ operators, onChanged, onPick, onClose }) {
       )}
       <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">Desativado some da lista de abertura do caixa, mas continua no histórico.</p>
     </PdvModal>
+    {passwordEl}
+    </>
   )
 }
 

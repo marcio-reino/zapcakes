@@ -1,4 +1,5 @@
 import prisma from '../config/database.js'
+import { requireAccessPassword } from '../services/access-password.service.js'
 
 // Operadores do caixa: cadastro simples (nome e ativo). Quem abre o caixa escolhe um deles.
 // Excluir não apaga o histórico: o nome continua gravado nos caixas já abertos/fechados.
@@ -39,6 +40,7 @@ export class PdvOperatorController {
     const id = Number(request.params.id)
     const op = await prisma.pdvOperator.findFirst({ where: { id, userId } })
     if (!op) return reply.status(404).send({ error: 'Operador não encontrado' })
+    if (!(await requireAccessPassword(request, reply))) return reply
     const data = {}
     if (request.body?.name !== undefined) {
       data.name = cleanName(request.body.name)
@@ -59,7 +61,8 @@ export class PdvOperatorController {
     const id = Number(request.params.id)
     const op = await prisma.pdvOperator.findFirst({ where: { id, userId } })
     if (!op) return reply.status(404).send({ error: 'Operador não encontrado' })
-    const open = await prisma.cashSession.findFirst({ where: { userId, operatorId: id, status: 'OPEN' }, select: { id: true } })
+    if (!(await requireAccessPassword(request, reply))) return reply
+    const open =await prisma.cashSession.findFirst({ where: { userId, operatorId: id, status: 'OPEN' }, select: { id: true } })
     if (open) return reply.status(409).send({ error: 'Este operador está com o caixa aberto. Feche o caixa antes de excluir.' })
     await prisma.pdvOperator.delete({ where: { id } })
     return { ok: true }

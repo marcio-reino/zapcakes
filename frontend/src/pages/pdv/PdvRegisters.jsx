@@ -3,6 +3,7 @@ import toast from 'react-hot-toast'
 import { FiX, FiPlus, FiEdit2, FiPower, FiChevronRight, FiMonitor } from 'react-icons/fi'
 import api from '../../services/api.js'
 import { brl } from './pdvUtils.js'
+import { usePasswordConfirm } from './PdvPasswordConfirm.jsx'
 
 // Caixas do PDV: cadastro (novo, renomear, desativar/ativar; caixa nunca é excluído) e situação de cada um.
 // Tocar num caixa abre o resumo das vendas do caixa aberto (ou do último, se estiver fechado).
@@ -16,6 +17,7 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(null) // { id, name }
   const [busy, setBusy] = useState(false)
+  const [passwordEl, askPassword] = usePasswordConfirm()
 
   const load = useCallback(async () => {
     try {
@@ -60,16 +62,44 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
     if (!newName.trim()) return toast.error('Informe o nome do caixa')
     if (await run(() => api.post('/pdv/registers', { name: newName.trim() }), 'Caixa cadastrado')) { setNewName(''); setAdding(false) }
   }
+  // Editar (renomear, desativar, ativar) pede a senha de acesso antes de gravar
+  async function guarded(opts, ok) {
+    if (busy) return false
+    setBusy(true)
+    try {
+      const done = await askPassword(opts)
+      if (done) { await load(); toast.success(ok) }
+      return done
+    } finally {
+      setBusy(false)
+    }
+  }
   async function rename() {
-    if (!editing.name.trim()) return toast.error('Informe o nome do caixa')
-    if (await run(() => api.put(`/pdv/registers/${editing.id}`, { name: editing.name.trim() }), 'Caixa renomeado')) setEditing(null)
+    const name = editing.name.trim()
+    if (!name) return toast.error('Informe o nome do caixa')
+    const old = (list || []).find((r) => r.id === editing.id)?.name
+    if (name === old) return setEditing(null)
+    const done = await guarded({
+      title: 'Renomear caixa',
+      description: `${old} passa a se chamar ${name}.`,
+      confirmLabel: 'Salvar',
+      action: (password) => api.put(`/pdv/registers/${editing.id}`, { name, password }),
+    }, 'Caixa renomeado')
+    if (done) setEditing(null)
   }
   // Caixa nunca é excluído: só desativado (some da abertura) ou ativado de novo
-  const toggle = (r) => run(() => api.put(`/pdv/registers/${r.id}`, { active: !r.active }), r.active ? 'Caixa desativado' : 'Caixa ativado')
+  const toggle = (r) => guarded({
+    title: `${r.active ? 'Desativar' : 'Ativar'} ${r.name}`,
+    description: r.active ? 'O caixa deixa de aparecer na abertura. O histórico de vendas continua.' : 'O caixa volta a aparecer na abertura.',
+    confirmLabel: r.active ? 'Desativar' : 'Ativar',
+    danger: r.active,
+    action: (password) => api.put(`/pdv/registers/${r.id}`, { active: !r.active, password }),
+  }, r.active ? 'Caixa desativado' : 'Caixa ativado')
 
   const openCount = (list || []).filter((r) => r.lastSession?.status === 'OPEN').length
 
   return (
+    <>
     <div className="fixed inset-0 z-50 flex items-stretch md:items-center justify-center bg-black/50 animate-fadeIn">
       <div className="w-full h-[100dvh] md:h-[85vh] md:max-w-4xl md:mx-6 bg-white dark:bg-gray-900 md:rounded-2xl shadow-2xl overflow-hidden flex flex-col" role="dialog" aria-label="Caixas">
         <div className="shrink-0 px-4 md:px-8 pt-4 md:pt-7 pb-4 border-b border-gray-200 dark:border-gray-700 flex items-start justify-between gap-3">
@@ -166,5 +196,7 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
         </div>
       </div>
     </div>
+    {passwordEl}
+    </>
   )
 }
