@@ -101,8 +101,8 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
                           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); rename() } }}
                           maxLength={60} aria-label={`Novo nome do ${r.name}`}
                           className="flex-1 min-w-0 px-3 py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900" />
-                        <button onClick={rename} disabled={busy} className="px-3 py-2.5 rounded-lg bg-green-600 text-white text-sm font-semibold disabled:opacity-50">Salvar</button>
-                        <button onClick={() => setEditing(null)} className="px-2 py-2.5 text-sm">Cancelar</button>
+                        <button onClick={() => setEditing(null)} className="px-3.5 py-2.5 rounded-lg text-sm font-medium bg-gray-100 hover:bg-gray-200 text-gray-700 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100">Cancelar</button>
+                        <button onClick={rename} disabled={busy} className="px-3.5 py-2.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-semibold disabled:opacity-50">Salvar</button>
                       </div>
                     ) : (
                       <>
@@ -153,7 +153,7 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
             <form onSubmit={add} className="flex gap-2 md:gap-3">
               <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Nome do caixa (ex.: Caixa 02, Balcão)" maxLength={60}
                 aria-label="Nome do novo caixa" className="flex-1 min-w-0 px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-base" />
-              <button type="button" onClick={() => setAdding(false)} className="px-4 py-3 rounded-xl font-medium">Cancelar</button>
+              <button type="button" onClick={() => setAdding(false)} className="px-5 py-3 rounded-xl font-medium bg-gray-100 hover:bg-gray-200 text-gray-700 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100">Cancelar</button>
               <button type="submit" disabled={busy} className="px-6 py-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">Salvar</button>
             </form>
           ) : (
