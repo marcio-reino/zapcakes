@@ -299,6 +299,7 @@ model Product {
 
   // PDV (ponto de venda)
   pdvVisible  Boolean       @default(true) @map("pdv_visible") // interruptor "Mostrar no PDV"
+  pdvSort     Int?          @map("pdv_sort") // posição no PDV (botão Ordenar); sem posição vai para o fim, por nome
   barcode     String?       @db.VarChar(50)                    // EAN/GTIN ou código interno
   soldBy      ProductSoldBy @default(UNIT) @map("sold_by")     // unidade ou quilo (preço por kg)
   scaleCode   String?       @map("scale_code") @db.VarChar(6)  // código do produto na etiqueta da balança

@@ -4,7 +4,7 @@ import toast from 'react-hot-toast'
 import {
   FiCamera, FiMoreVertical, FiTrash2, FiMinus, FiPlus, FiCloud, FiCloudOff, FiRefreshCw,
   FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiSettings, FiLock, FiMoon, FiSun, FiLogOut, FiSearch,
-  FiChevronDown, FiCalendar,
+  FiChevronDown, FiChevronLeft, FiCalendar,
 } from 'react-icons/fi'
 import { LuScanBarcode, LuScale, LuPackagePlus, LuPackage, LuFileInput, LuTruck } from 'react-icons/lu'
 import { useTheme } from '../../contexts/ThemeContext.jsx'
@@ -12,7 +12,7 @@ import { useAuth } from '../../contexts/AuthContext.jsx'
 import api from '../../services/api.js'
 import logo from '../../assets/logo.svg'
 import { PAYMENT_METHODS, brl, kg, round2, parseScaleLabel, categoryColor, matchesName } from './pdvUtils.js'
-import { PaymentModal, WeightModal, CashMoveModal, METHOD_ICONS, PdvModal } from './PdvModals.jsx'
+import { PaymentModal, WeightModal, CashMoveModal, METHOD_ICONS } from './PdvModals.jsx'
 import { CameraOverlay } from './PdvCamera.jsx'
 import { OpenCashScreen, CloseCashScreen } from './PdvCashScreens.jsx'
 import { PdvProductForm } from './PdvProductForm.jsx'
@@ -26,6 +26,7 @@ import { SettingsModal } from './PdvSettings.jsx'
 import { ProductsModal } from './PdvProducts.jsx'
 import { SuppliersModal } from './PdvSuppliers.jsx'
 import { OrderCustomerModal } from './PdvOrderCustomer.jsx'
+import { CategoryProductsModal } from './PdvCategoryProducts.jsx'
 import { VirtualKeyboard } from './PdvKeyboard.jsx'
 
 const VK_KEY = 'pdv.vkeyboard'
@@ -158,6 +159,22 @@ export default function Pdv() {
   const [query, setQuery] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const [financeOpen, setFinanceOpen] = useState(false) // submenu Financeiro do menu do caixa
+  const [financePos, setFinancePos] = useState(null) // posição do submenu ao lado (PC/tablet); null = dentro do menu
+  const financeBtnRef = useRef(null)
+  const wideMenu = () => window.matchMedia('(min-width: 768px)').matches
+  function toggleFinance(force) {
+    const open = force ?? !financeOpen
+    if (open && wideMenu() && financeBtnRef.current) {
+      // Submenu encostado à esquerda do menu, na altura do item Financeiro
+      const btn = financeBtnRef.current.getBoundingClientRect()
+      const panel = financeBtnRef.current.parentElement.getBoundingClientRect()
+      setFinancePos({ top: Math.max(8, btn.top - 8), right: Math.max(8, window.innerWidth - panel.left + 6) })
+    } else {
+      setFinancePos(null)
+    }
+    setFinanceOpen(open)
+  }
+  useEffect(() => { if (!menuOpen) { setFinanceOpen(false); setFinancePos(null) } }, [menuOpen])
   const [modal, setModal] = useState(null) // { type: 'payment' | 'weight' | 'cash' | 'camera' | 'product', ... }
   const [notFound, setNotFound] = useState('') // código bipado que não está cadastrado
   const [orderMode, setOrderMode] = useState(false) // "Pedido para a confeitaria" nesta venda
@@ -185,7 +202,6 @@ export default function Pdv() {
     () => categories.filter((c) => products.some((p) => p.categoryId === c.id)),
     [categories, products],
   )
-  const colorOf = useCallback((p) => categoryColor(gridCategories.findIndex((c) => c.id === p.categoryId)), [gridCategories])
 
   const subtotal = round2(cart.reduce((s, i) => s + i.total, 0))
   const volumes = cart.reduce((s, i) => s + (i.soldBy === 'KG' ? 1 : i.qty), 0)
@@ -477,20 +493,25 @@ export default function Pdv() {
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
                 <MenuItem icon={LuPackage} label="Produtos" hint="F4" onClick={() => { setMenuOpen(false); setModal({ type: 'products' }) }} />
                 <MenuItem icon={LuTruck} label="Fornecedores" onClick={() => { setMenuOpen(false); setModal({ type: 'suppliers' }) }} />
-                {/* Financeiro: abre e fecha no próprio menu (funciona igual no PC, tablet e celular) */}
+                {/* Financeiro: no PC e no tablet abre um submenu ao lado esquerdo (mesmo estilo do menu);
+                    no celular, sem espaço ao lado, abre dentro do próprio menu */}
                 <button
-                  onClick={() => setFinanceOpen((v) => !v)}
+                  ref={financeBtnRef}
+                  onClick={() => toggleFinance()}
+                  onMouseEnter={() => { if (wideMenu()) toggleFinance(true) }}
                   aria-expanded={financeOpen}
-                  className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-100 dark:hover:bg-gray-700"
+                  aria-haspopup="menu"
+                  className={`w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-100 dark:hover:bg-gray-700 ${financeOpen ? 'bg-gray-100 dark:bg-gray-700' : ''}`}
                 >
                   <FiDollarSign size={18} className="text-gray-500" />
                   <span className="flex-1">Financeiro</span>
                   {(payables?.overdue?.count || 0) + (payables?.dueToday?.count || 0) > 0 && (
                     <span className="w-2 h-2 rounded-full bg-red-500" title="Há contas vencidas ou vencendo hoje" aria-label="Há contas vencidas ou vencendo hoje" />
                   )}
-                  <FiChevronDown size={16} className={`text-gray-400 transition-transform ${financeOpen ? 'rotate-180' : ''}`} />
+                  <FiChevronLeft size={16} className="hidden md:block text-gray-400" />
+                  <FiChevronDown size={16} className={`md:hidden text-gray-400 transition-transform ${financeOpen ? 'rotate-180' : ''}`} />
                 </button>
-                {financeOpen && (
+                {financeOpen && !financePos && (
                   <div className="ml-6 border-l border-gray-200 dark:border-gray-700">
                     <MenuItem icon={FiCalendar} label="Contas a pagar" onClick={() => { setMenuOpen(false); openPayables() }} />
                     <MenuItem icon={LuFileInput} label="Importar nota fiscal" hint="F6" onClick={() => { setMenuOpen(false); setModal({ type: 'invoice' }) }} />
@@ -503,6 +524,17 @@ export default function Pdv() {
                   <FiLogOut size={18} className="text-gray-500" /> Sair do PDV
                 </Link>
               </div>
+              {financeOpen && financePos && (
+                <div
+                  role="menu"
+                  aria-label="Financeiro"
+                  style={{ top: financePos.top, right: financePos.right }}
+                  className="fixed z-40 w-64 rounded-xl bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 shadow-2xl border border-gray-200 dark:border-gray-700 py-2 text-sm animate-fadeIn"
+                >
+                  <MenuItem icon={FiCalendar} label="Contas a pagar" onClick={() => { setMenuOpen(false); openPayables() }} />
+                  <MenuItem icon={LuFileInput} label="Importar nota fiscal" hint="F6" onClick={() => { setMenuOpen(false); setModal({ type: 'invoice' }) }} />
+                </div>
+              )}
             </>
           )}
         </div>
@@ -803,22 +835,18 @@ export default function Pdv() {
         const list = products.filter((p) => p.categoryId === modal.categoryId)
         const inCart = (p) => cart.filter((i) => i.productId === p.id).reduce((s, i) => s + (i.soldBy === 'KG' ? 1 : i.qty), 0)
         return (
-          <PdvModal
-            title={cat?.name || 'Produtos'}
-            size="md:max-w-4xl"
+          <CategoryProductsModal
+            category={cat}
+            products={list}
+            color={categoryColor(gridCategories.findIndex((c) => c.id === modal.categoryId))}
+            inCart={inCart}
+            cartCount={cart.length}
+            subtotal={subtotal}
+            onAdd={(p, q) => addItem(p, q)}
+            onWeigh={(p) => pickFromCategory(p, modal.categoryId)}
             onClose={closeModal}
-            footer={
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm text-gray-500 dark:text-gray-400">Venda: {cart.length} {cart.length === 1 ? 'item' : 'itens'} · <b className="text-gray-900 dark:text-white tabular-nums">{brl(subtotal)}</b></span>
-                <button onClick={closeModal} className="px-6 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold">Concluir</button>
-              </div>
-            }
-          >
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-              {list.map((p) => <ProductButton key={p.id} product={p} color={colorOf(p)} count={inCart(p)} onClick={() => pickFromCategory(p, modal.categoryId)} />)}
-              {list.length === 0 && <p className="col-span-full py-6 text-center text-sm text-gray-500">Nenhum produto nesta categoria.</p>}
-            </div>
-          </PdvModal>
+            onOrderSaved={reload}
+          />
         )
       })()}
       {modal?.type === 'cash' && (
@@ -910,24 +938,6 @@ function Shortcut({ k, label }) {
       <kbd className="px-1.5 py-0.5 rounded border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 font-mono text-[11px]">{k}</kbd>
       {label}
     </span>
-  )
-}
-
-function ProductButton({ product, color, onClick, count = 0 }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`relative text-left rounded-lg border border-gray-200 dark:border-gray-700 border-l-4 ${color} px-3 py-3 min-h-[4.5rem] hover:bg-green-50 dark:hover:bg-gray-700 hover:border-green-400 active:bg-green-100 dark:active:bg-gray-600 ${count ? 'bg-green-50/70 dark:bg-green-900/20' : ''}`}
-    >
-      {count > 0 && (
-        <span className="absolute -top-2 -right-2 min-w-[1.5rem] h-6 px-1.5 rounded-full bg-green-600 text-white text-xs font-bold flex items-center justify-center shadow" aria-label={`${count} na venda`}>{count}</span>
-      )}
-      <span className="text-base font-medium leading-tight line-clamp-2">{product.name}</span>
-      <span className="flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 mt-1">
-        {brl(product.price)}{product.soldBy === 'KG' ? '/kg' : ''}
-        {product.soldBy === 'KG' && <LuScale size={12} />}
-      </span>
-    </button>
   )
 }
 

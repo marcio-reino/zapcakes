@@ -19,6 +19,8 @@ export async function pdvRoutes(app) {
 
   app.get('/catalog', controller.catalog)
   app.get('/products', controller.products)
+  app.put('/products/order', controller.saveOrder)
+  app.get('/products/sales-rank', controller.salesRank)
 
   // Operadores do caixa
   app.get('/operators', operators.list)

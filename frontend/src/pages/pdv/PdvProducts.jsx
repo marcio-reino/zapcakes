@@ -113,8 +113,8 @@ export function ProductsModal({ categories, onClose, onChanged, onRefreshCatalog
               <button onClick={onClose} className="p-2 -mr-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="Fechar"><FiX size={24} /></button>
             </div>
 
-            <div className="mt-4 flex flex-col md:flex-row gap-2 md:gap-3">
-              <div className="relative flex-1">
+            <div className="mt-4">
+              <div className="relative">
                 <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                 <input
                   ref={searchRef}
@@ -126,19 +126,6 @@ export function ProductsModal({ categories, onClose, onChanged, onRefreshCatalog
                   className="w-full pl-11 pr-4 py-3 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-800 text-base focus:outline-none focus:ring-4 focus:ring-green-600/20"
                   aria-label="Buscar produto"
                 />
-              </div>
-              <div className="flex gap-2 md:gap-3">
-                <button
-                  onClick={refresh}
-                  disabled={refreshing}
-                  title="Traz de novo os produtos, inclusive o que foi alterado no painel"
-                  className="flex-1 md:flex-none shrink-0 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold text-gray-700 dark:text-gray-200 disabled:opacity-60"
-                >
-                  <FiRefreshCw size={18} className={refreshing ? 'animate-spin' : ''} /> Atualizar produtos
-                </button>
-                <button onClick={() => setEditing('new')} className="flex-1 md:flex-none shrink-0 flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold">
-                  <FiPlus size={20} /> Novo produto
-                </button>
               </div>
             </div>
 
@@ -260,6 +247,21 @@ export function ProductsModal({ categories, onClose, onChanged, onRefreshCatalog
                 </div>
               </>
             )}
+          </div>
+
+          {/* Rodapé: ações */}
+          <div className="shrink-0 flex gap-2 md:gap-3 justify-end px-4 md:px-8 py-3 md:py-4 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
+            <button
+              onClick={refresh}
+              disabled={refreshing}
+              title="Traz de novo os produtos, inclusive o que foi alterado no painel"
+              className="flex-1 md:flex-none flex items-center justify-center gap-2 px-5 py-3 rounded-xl border-2 border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold text-gray-700 dark:text-gray-200 disabled:opacity-60"
+            >
+              <FiRefreshCw size={18} className={refreshing ? 'animate-spin' : ''} /> Atualizar produtos
+            </button>
+            <button onClick={() => setEditing('new')} className="flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold">
+              <FiPlus size={20} /> Novo produto
+            </button>
           </div>
         </div>
       </div>
