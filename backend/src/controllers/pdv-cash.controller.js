@@ -83,7 +83,11 @@ export class PdvCashController {
       register = await prisma.pdvRegister.findFirst({ where: { id: Number(request.body.registerId), userId, active: true } })
       if (!register) return reply.status(400).send({ error: 'Caixa não encontrado ou desativado' })
     } else {
-      register = await defaultRegister(userId)
+      // Sem caixa escolhido: o primeiro ativo; se todos foram desativados, não cria outro por conta própria
+      const anyRegister = await prisma.pdvRegister.count({ where: { userId } })
+      const activeOne = await prisma.pdvRegister.findFirst({ where: { userId, active: true }, orderBy: { id: 'asc' } })
+      if (anyRegister && !activeOne) return reply.status(409).send({ error: 'Nenhum caixa ativo. Ative um caixa em Caixas.' })
+      register = activeOne || await defaultRegister(userId)
     }
     const already = await prisma.cashSession.findFirst({ where: { userId, registerId: register.id, status: 'OPEN' }, select: { id: true, operatorName: true } })
     if (already) return reply.status(409).send({ error: `O ${register.name} já está aberto (${already.operatorName}). Escolha outro caixa ou feche este.` })

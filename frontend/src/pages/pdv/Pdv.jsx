@@ -176,6 +176,7 @@ export default function Pdv() {
   const [query, setQuery] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const [financeOpen, setFinanceOpen] = useState(false) // submenu Financeiro do menu do caixa
+  const [regVersion, setRegVersion] = useState(0) // recarrega a lista de caixas da abertura depois de mexer em Caixas
   const [financePos, setFinancePos] = useState(null) // posição do submenu ao lado (PC/tablet); null = dentro do menu
   const financeBtnRef = useRef(null)
   const wideMenu = () => window.matchMedia('(min-width: 768px)').matches
@@ -603,7 +604,8 @@ export default function Pdv() {
           ) : <p>Carregando o caixa…</p>}
         </div>
       )}
-      {screen === 'open' && <OpenCashScreen operatorName={user?.name} onOpen={openCash} initialRegisterId={readRegister()} />}      {screen === 'close' && (
+      {screen === 'open' && <OpenCashScreen key={regVersion} operatorName={user?.name} onOpen={openCash} initialRegisterId={readRegister()} />}
+      {screen === 'close' && (
         <CloseCashScreen
           sessionId={session.id}
           pendingSales={sync.pending + sync.failed}
@@ -955,7 +957,7 @@ export default function Pdv() {
       {modal?.type === 'registers' && (
         <RegistersModal
           currentRegisterId={session?.register?.id || readRegister()}
-          onClose={closeModal}
+          onClose={() => { setRegVersion((v) => v + 1); closeModal() }}
           onOpenSales={(r) => setModal({ type: 'sales', sessionId: r.lastSession.id, title: r.name, back: { type: 'registers' } })}
         />
       )}

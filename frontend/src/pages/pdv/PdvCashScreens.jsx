@@ -126,7 +126,12 @@ export function OpenCashScreen({ operatorName, onOpen, initialRegisterId }) {
 
         <Numpad onPress={entry.press} />
 
-        <button onClick={submit} disabled={saving} className="w-full py-3.5 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-lg font-semibold">
+        {registers && registers.length === 0 && (
+          <p className="rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-900 dark:text-amber-100 px-4 py-3 text-sm">
+            Nenhum caixa ativo. Abra o menu (⋮) → <b>Caixas</b> e ative ou cadastre um caixa.
+          </p>
+        )}
+        <button onClick={submit} disabled={saving || (registers && registers.length === 0)} className="w-full py-3.5 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-lg font-semibold">
           {saving ? 'Abrindo…' : 'Abrir caixa'}
         </button>
       </div>
