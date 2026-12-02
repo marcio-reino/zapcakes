@@ -867,6 +867,8 @@ export default function Pdv() {
             onWeigh={(p) => pickFromCategory(p, modal.categoryId)}
             onClose={closeModal}
             onOrderSaved={reload}
+            categories={gridCategories.map((c, idx) => ({ ...c, color: categoryColor(idx), count: products.filter((p) => p.categoryId === c.id).length }))}
+            onPickCategory={(id) => setModal({ type: 'category', categoryId: id })}
           />
         )
       })()}

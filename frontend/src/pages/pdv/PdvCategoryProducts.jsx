@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import toast from 'react-hot-toast'
-import { FiX, FiMove, FiMinus, FiPlus, FiTrendingUp } from 'react-icons/fi'
+import { FiX, FiMove, FiMinus, FiPlus, FiTrendingUp, FiGrid } from 'react-icons/fi'
 import { LuScale } from 'react-icons/lu'
 import api from '../../services/api.js'
 import { brl } from './pdvUtils.js'
@@ -10,8 +10,9 @@ import { brl } from './pdvUtils.js'
 
 const QUICK = [1, 3, 5, 10, 15, 20, 30, 40, 50]
 
-export function CategoryProductsModal({ category, products, color, inCart, cartCount, subtotal, onAdd, onWeigh, onClose, onOrderSaved }) {
+export function CategoryProductsModal({ category, products, color, inCart, cartCount, subtotal, onAdd, onWeigh, onClose, onOrderSaved, categories = [], onPickCategory }) {
   const [sorting, setSorting] = useState(false)
+  const [choosing, setChoosing] = useState(false) // mostrando os cards das categorias (botão Categorias)
   const [order, setOrder] = useState(products)
   const [dragIdx, setDragIdx] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -25,11 +26,12 @@ export function CategoryProductsModal({ category, products, color, inCart, cartC
       if (e.key !== 'Escape') return
       if (qtyFor) setQtyFor(null)
       else if (sorting) setSorting(false)
+      else if (choosing) setChoosing(false)
       else onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [qtyFor, sorting, onClose])
+  }, [qtyFor, sorting, choosing, onClose])
 
   // ---- Arrastar para ordenar (pointer events: funciona com mouse e no tablet) ----
   function startDrag(e, idx) {
@@ -91,11 +93,19 @@ export function CategoryProductsModal({ category, products, color, inCart, cartC
     <div className="fixed inset-0 z-50 flex flex-col bg-gray-100 dark:bg-gray-900 animate-fadeIn" role="dialog" aria-label={category?.name || 'Produtos'}>
       {/* Topo */}
       <header className="shrink-0 flex items-center gap-3 px-4 md:px-6 h-16 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
-        <span className={`w-1.5 h-8 rounded-full border-l-4 ${color}`} />
-        <h2 className="text-xl md:text-2xl font-bold text-gray-900 dark:text-white truncate">{category?.name || 'Produtos'}</h2>
-        <span className="text-sm text-gray-500 dark:text-gray-400 shrink-0">{products.length} {products.length === 1 ? 'produto' : 'produtos'}</span>
+        {choosing ? (
+          <h2 className="text-xl md:text-2xl font-bold text-gray-900 dark:text-white truncate">Categorias</h2>
+        ) : (
+          <>
+            <span className={`w-1.5 h-8 rounded-full border-l-4 ${color}`} />
+            <h2 className="text-xl md:text-2xl font-bold text-gray-900 dark:text-white truncate">{category?.name || 'Produtos'}</h2>
+            <span className="text-sm text-gray-500 dark:text-gray-400 shrink-0">{products.length} {products.length === 1 ? 'produto' : 'produtos'}</span>
+          </>
+        )}
         <div className="flex-1" />
-        {sorting ? (
+        {choosing ? (
+          <button onClick={onClose} className="p-2.5 -mr-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700" aria-label="Fechar"><FiX size={24} /></button>
+        ) : sorting ? (
           <>
             <button onClick={bestSellersFirst} className="hidden sm:flex items-center gap-2 px-4 py-2.5 rounded-xl border-2 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 font-medium hover:bg-gray-100 dark:hover:bg-gray-700">
               <FiTrendingUp /> Mais vendidos primeiro
@@ -120,8 +130,26 @@ export function CategoryProductsModal({ category, products, color, inCart, cartC
         </p>
       )}
 
+      {/* Categorias (botão Categorias): escolher outra sem sair da venda */}
+      {choosing && (
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 md:p-6">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+            {categories.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => { setChoosing(false); setQtyFor(null); onPickCategory?.(c.id) }}
+                className={`text-left rounded-xl border-2 bg-white dark:bg-gray-800 border-l-[6px] ${c.color} px-4 py-4 min-h-[6rem] shadow-sm ${c.id === category?.id ? 'border-green-600 ring-2 ring-green-600/20' : 'border-gray-200 dark:border-gray-700 hover:border-green-400'}`}
+              >
+                <span className="block text-base md:text-lg font-semibold leading-tight line-clamp-2 text-gray-900 dark:text-white">{c.name}</span>
+                <span className="mt-2 block text-sm text-gray-500 dark:text-gray-400">{c.count} {c.count === 1 ? 'produto' : 'produtos'}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Produtos */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 md:p-6">
+      <div className={`flex-1 min-h-0 overflow-y-auto p-3 md:p-6 ${choosing ? 'hidden' : ''}`}>
         <div ref={gridRef} className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3" onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
           {list.map((p, idx) => {
             const count = inCart(p)
@@ -157,9 +185,21 @@ export function CategoryProductsModal({ category, products, color, inCart, cartC
           <p className="text-sm text-gray-500 dark:text-gray-400">Venda · {cartCount} {cartCount === 1 ? 'item' : 'itens'}</p>
           <p className="text-2xl md:text-3xl font-bold tabular-nums text-gray-900 dark:text-white">{brl(subtotal)}</p>
         </div>
-        <button onClick={onClose} disabled={sorting} className="w-56 md:w-96 py-4 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-2xl font-bold">
-          Concluir
-        </button>
+        <div className="flex items-stretch gap-2 md:gap-3">
+          {categories.length > 0 && (
+            <button
+              onClick={() => { setChoosing((v) => !v); setSorting(false) }}
+              disabled={sorting}
+              aria-pressed={choosing}
+              className={`flex items-center gap-2 px-4 md:px-6 rounded-xl text-lg md:text-xl font-semibold disabled:opacity-50 ${choosing ? 'bg-gray-700 text-white dark:bg-gray-600' : 'bg-gray-200 hover:bg-gray-300 text-gray-800 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100'}`}
+            >
+              <FiGrid size={20} /> Categorias
+            </button>
+          )}
+          <button onClick={onClose} disabled={sorting} className="w-40 md:w-64 py-4 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-2xl font-bold">
+            Concluir
+          </button>
+        </div>
       </footer>
 
       {qtyFor && (
