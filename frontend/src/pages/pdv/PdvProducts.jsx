@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import toast from 'react-hot-toast'
-import { FiX, FiSearch, FiPlus, FiEdit2, FiAlertTriangle } from 'react-icons/fi'
+import { FiX, FiSearch, FiPlus, FiEdit2, FiAlertTriangle, FiRefreshCw } from 'react-icons/fi'
 import { LuPackage } from 'react-icons/lu'
 import api from '../../services/api.js'
 import { brl, matchesName } from './pdvUtils.js'
@@ -26,8 +26,9 @@ const margin = (p) => (p.costPrice > 0 && p.price > 0 ? Math.round(((p.price - p
 // Texto onde a busca procura: nome, categoria, códigos, fiscal e fornecedores
 const haystack = (p) => [p.name, p.category?.name, p.barcode, p.scaleCode && `balanca ${p.scaleCode}`, p.ncm, p.cfop, ...(p.suppliers || [])].filter(Boolean).join(' ')
 
-export function ProductsModal({ categories, onClose, onChanged }) {
+export function ProductsModal({ categories, onClose, onChanged, onRefreshCatalog }) {
   const [list, setList] = useState(null)
+  const [refreshing, setRefreshing] = useState(false)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const [editing, setEditing] = useState(null) // null | 'new' | produto
@@ -74,6 +75,20 @@ export function ProductsModal({ categories, onClose, onChanged }) {
   const nav = useListKeys({ items: shown, onOpen: setEditing, resetKey: `${query}|${filter}`, hasQuery: !!query.trim(), listRef })
   const backToSearch = () => setTimeout(() => searchRef.current?.focus(), 50)
 
+  // Atualizar produtos: traz de novo esta lista e os produtos da tela de vendas (mudanças feitas no painel)
+  async function refresh() {
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      const [, catalog] = await Promise.all([load(), onRefreshCatalog?.()])
+      if (onRefreshCatalog && !catalog) toast.error('Sem conexão com o servidor')
+      else toast.success('Produtos atualizados')
+    } finally {
+      setRefreshing(false)
+      backToSearch()
+    }
+  }
+
   async function saved() {
     setEditing(null)
     await load()
@@ -112,9 +127,19 @@ export function ProductsModal({ categories, onClose, onChanged }) {
                   aria-label="Buscar produto"
                 />
               </div>
-              <button onClick={() => setEditing('new')} className="shrink-0 flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold">
-                <FiPlus size={20} /> Novo produto
-              </button>
+              <div className="flex gap-2 md:gap-3">
+                <button
+                  onClick={refresh}
+                  disabled={refreshing}
+                  title="Traz de novo os produtos, inclusive o que foi alterado no painel"
+                  className="flex-1 md:flex-none shrink-0 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold text-gray-700 dark:text-gray-200 disabled:opacity-60"
+                >
+                  <FiRefreshCw size={18} className={refreshing ? 'animate-spin' : ''} /> Atualizar produtos
+                </button>
+                <button onClick={() => setEditing('new')} className="flex-1 md:flex-none shrink-0 flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold">
+                  <FiPlus size={20} /> Novo produto
+                </button>
+              </div>
             </div>
 
             <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">

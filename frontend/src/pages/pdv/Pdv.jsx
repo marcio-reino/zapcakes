@@ -4,6 +4,7 @@ import toast from 'react-hot-toast'
 import {
   FiCamera, FiMoreVertical, FiTrash2, FiMinus, FiPlus, FiCloud, FiCloudOff, FiRefreshCw,
   FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiSettings, FiLock, FiMoon, FiSun, FiLogOut, FiSearch,
+  FiChevronDown, FiCalendar,
 } from 'react-icons/fi'
 import { LuScanBarcode, LuScale, LuPackagePlus, LuPackage, LuFileInput, LuTruck } from 'react-icons/lu'
 import { useTheme } from '../../contexts/ThemeContext.jsx'
@@ -157,6 +158,7 @@ export default function Pdv() {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [financeOpen, setFinanceOpen] = useState(false) // submenu Financeiro do menu do caixa
   const [modal, setModal] = useState(null) // { type: 'payment' | 'weight' | 'cash' | 'camera' | 'product', ... }
   const [notFound, setNotFound] = useState('') // código bipado que não está cadastrado
   const [orderMode, setOrderMode] = useState(false) // "Pedido para a confeitaria" nesta venda
@@ -471,9 +473,25 @@ export default function Pdv() {
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
                 <MenuItem icon={LuPackage} label="Produtos" hint="F4" onClick={() => { setMenuOpen(false); setModal({ type: 'products' }) }} />
                 <MenuItem icon={LuTruck} label="Fornecedores" onClick={() => { setMenuOpen(false); setModal({ type: 'suppliers' }) }} />
-                <MenuItem icon={FiDollarSign} label="Contas a pagar" onClick={() => { setMenuOpen(false); openPayables() }} />
-                <MenuItem icon={LuFileInput} label="Importar nota fiscal" hint="F6" onClick={() => { setMenuOpen(false); setModal({ type: 'invoice' }) }} />
-                <MenuItem icon={FiRefreshCw} label="Atualizar produtos" onClick={async () => { setMenuOpen(false); if (await reload()) toast.success('Produtos atualizados'); else toast.error('Sem conexão com o servidor') }} />
+                {/* Financeiro: abre e fecha no próprio menu (funciona igual no PC, tablet e celular) */}
+                <button
+                  onClick={() => setFinanceOpen((v) => !v)}
+                  aria-expanded={financeOpen}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-100 dark:hover:bg-gray-700"
+                >
+                  <FiDollarSign size={18} className="text-gray-500" />
+                  <span className="flex-1">Financeiro</span>
+                  {(payables?.overdue?.count || 0) + (payables?.dueToday?.count || 0) > 0 && (
+                    <span className="w-2 h-2 rounded-full bg-red-500" title="Há contas vencidas ou vencendo hoje" aria-label="Há contas vencidas ou vencendo hoje" />
+                  )}
+                  <FiChevronDown size={16} className={`text-gray-400 transition-transform ${financeOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {financeOpen && (
+                  <div className="ml-6 border-l border-gray-200 dark:border-gray-700">
+                    <MenuItem icon={FiCalendar} label="Contas a pagar" onClick={() => { setMenuOpen(false); openPayables() }} />
+                    <MenuItem icon={LuFileInput} label="Importar nota fiscal" hint="F6" onClick={() => { setMenuOpen(false); setModal({ type: 'invoice' }) }} />
+                  </div>
+                )}
                 <MenuItem icon={FiSettings} label="Configurações" onClick={() => { setMenuOpen(false); setModal({ type: 'settings' }) }} />
                 <MenuItem icon={dark ? FiSun : FiMoon} label={dark ? 'Tema claro' : 'Tema escuro'} onClick={() => { setMenuOpen(false); toggleTheme() }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
@@ -796,7 +814,7 @@ export default function Pdv() {
         />
       )}
       {modal?.type === 'products' && (
-        <ProductsModal categories={categories} onClose={closeModal} onChanged={reload} />
+        <ProductsModal categories={categories} onClose={closeModal} onChanged={reload} onRefreshCatalog={reload} />
       )}
       {modal?.type === 'suppliers' && <SuppliersModal onClose={closeModal} />}
       {modal?.type === 'invoice' && (
