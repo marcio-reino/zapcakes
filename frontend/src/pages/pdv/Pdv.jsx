@@ -12,7 +12,7 @@ import { useAuth } from '../../contexts/AuthContext.jsx'
 import api from '../../services/api.js'
 import logo from '../../assets/logo.svg'
 import { PAYMENT_METHODS, brl, kg, round2, parseScaleLabel, categoryColor, matchesName } from './pdvUtils.js'
-import { PaymentModal, WeightModal, CashMoveModal, METHOD_ICONS } from './PdvModals.jsx'
+import { PaymentModal, WeightModal, CashMoveModal, METHOD_ICONS, PdvModal } from './PdvModals.jsx'
 import { CameraOverlay } from './PdvCamera.jsx'
 import { OpenCashScreen, CloseCashScreen } from './PdvCashScreens.jsx'
 import { PdvProductForm } from './PdvProductForm.jsx'
@@ -156,7 +156,6 @@ export default function Pdv() {
   const [cart, setCart] = useState([])
   const [lastKey, setLastKey] = useState(null)
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState('all')
   const [menuOpen, setMenuOpen] = useState(false)
   const [financeOpen, setFinanceOpen] = useState(false) // submenu Financeiro do menu do caixa
   const [modal, setModal] = useState(null) // { type: 'payment' | 'weight' | 'cash' | 'camera' | 'product', ... }
@@ -425,7 +424,12 @@ export default function Pdv() {
     }
   }
 
-  const gridProducts = category === 'all' ? products : products.filter((p) => p.categoryId === category)
+  // Produto tocado na janela de uma categoria: por unidade entra na hora (a janela fica aberta para lançar mais);
+  // por quilo pede o peso e depois volta para a mesma categoria
+  function pickFromCategory(product, categoryId) {
+    if (product.soldBy === 'KG') setModal({ type: 'weight', product, returnTo: { type: 'category', categoryId } })
+    else addItem(product)
+  }
 
   return (
     <div className="h-[100dvh] flex flex-col bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 overflow-hidden">
@@ -635,24 +639,23 @@ export default function Pdv() {
             <CartTable cart={cart} lastKey={lastKey} onQty={changeQty} onRemove={removeItem} visibleOnMobile={mobileView === 'cart'}
               onWeight={(i) => setModal({ type: 'weight', product: { id: i.productId, name: i.name, price: i.price, soldBy: 'KG' }, itemKey: i.key })} />
 
-            {/* Produtos sem código (pão, café, salgados) */}
+            {/* Produtos sem código (pão, café, salgados): cards das categorias; o toque abre os produtos da categoria */}
             <div className={`${mobileView === 'products' ? 'flex' : 'hidden'} md:flex flex-col flex-1 md:flex-none min-h-0 mx-3 md:mx-5 mb-3 rounded-2xl bg-white dark:bg-gray-800 shadow-sm`}>
-              <div className="shrink-0 flex gap-1.5 px-3 pt-3 overflow-x-auto [scrollbar-width:none]">
-                {[{ id: 'all', name: 'Todos' }, ...gridCategories].map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => setCategory(c.id)}
-                    className={`shrink-0 px-4 md:px-3 py-2 md:py-1.5 rounded-full text-sm md:text-xs font-medium ${
-                      category === c.id ? 'bg-green-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
-                    }`}
-                  >
-                    {c.name}
-                  </button>
-                ))}
-              </div>
               <div className="flex-1 md:flex-none content-start grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2 p-3 md:max-h-[40vh] lg:max-h-[188px] lg:[@media(max-height:820px)]:max-h-[126px] overflow-y-auto">
-                {gridProducts.map((p) => <ProductButton key={p.id} product={p} color={colorOf(p)} onClick={() => pickProduct(p)} />)}
-                {gridProducts.length === 0 && (
+                {gridCategories.map((c, idx) => {
+                  const count = products.filter((p) => p.categoryId === c.id).length
+                  return (
+                    <button
+                      key={c.id}
+                      onClick={() => setModal({ type: 'category', categoryId: c.id })}
+                      className={`text-left rounded-xl border border-gray-200 dark:border-gray-700 border-l-4 ${categoryColor(idx)} px-3 py-3 lg:py-2.5 min-h-[4rem] lg:min-h-0 hover:bg-green-50 dark:hover:bg-gray-700 hover:border-green-400 active:bg-green-100 dark:active:bg-gray-600`}
+                    >
+                      <span className="block text-base lg:text-sm font-semibold leading-tight line-clamp-2 lg:truncate">{c.name}</span>
+                      <span className="block text-sm lg:text-xs text-gray-500 dark:text-gray-400 mt-1 lg:mt-0.5">{count} {count === 1 ? 'produto' : 'produtos'}</span>
+                    </button>
+                  )
+                })}
+                {gridCategories.length === 0 && (
                   <div className="col-span-full py-4 text-center text-sm text-gray-500 dark:text-gray-400">
                     {loading && !hasData ? 'Carregando produtos…' : error && !hasData ? 'Não foi possível carregar os produtos.' : (
                       <>Nenhum produto no PDV. <button type="button" onClick={() => setModal({ type: 'product', barcode: '' })} className="font-semibold text-green-700 dark:text-green-400 underline">Cadastre um produto</button> ou ligue “Mostrar no PDV” em Produtos, no painel.</>
@@ -782,7 +785,7 @@ export default function Pdv() {
       {modal?.type === 'weight' && (
         <WeightModal
           product={modal.product}
-          onClose={closeModal}
+          onClose={() => (modal.returnTo ? setModal(modal.returnTo) : closeModal())}
           onConfirm={(w) => {
             if (modal.itemKey) {
               setCart((prev) => prev.map((i) => (i.key === modal.itemKey ? { ...i, qty: w, total: round2(i.price * w) } : i)))
@@ -790,10 +793,34 @@ export default function Pdv() {
             } else {
               addItem(modal.product, w)
             }
-            closeModal()
+            if (modal.returnTo) setModal(modal.returnTo)
+            else closeModal()
           }}
         />
       )}
+      {modal?.type === 'category' && (() => {
+        const cat = gridCategories.find((c) => c.id === modal.categoryId)
+        const list = products.filter((p) => p.categoryId === modal.categoryId)
+        const inCart = (p) => cart.filter((i) => i.productId === p.id).reduce((s, i) => s + (i.soldBy === 'KG' ? 1 : i.qty), 0)
+        return (
+          <PdvModal
+            title={cat?.name || 'Produtos'}
+            size="md:max-w-4xl"
+            onClose={closeModal}
+            footer={
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-gray-500 dark:text-gray-400">Venda: {cart.length} {cart.length === 1 ? 'item' : 'itens'} · <b className="text-gray-900 dark:text-white tabular-nums">{brl(subtotal)}</b></span>
+                <button onClick={closeModal} className="px-6 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold">Concluir</button>
+              </div>
+            }
+          >
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+              {list.map((p) => <ProductButton key={p.id} product={p} color={colorOf(p)} count={inCart(p)} onClick={() => pickFromCategory(p, modal.categoryId)} />)}
+              {list.length === 0 && <p className="col-span-full py-6 text-center text-sm text-gray-500">Nenhum produto nesta categoria.</p>}
+            </div>
+          </PdvModal>
+        )
+      })()}
       {modal?.type === 'cash' && (
         <CashMoveModal
           initialType={modal.initialType}
@@ -886,14 +913,17 @@ function Shortcut({ k, label }) {
   )
 }
 
-function ProductButton({ product, color, onClick }) {
+function ProductButton({ product, color, onClick, count = 0 }) {
   return (
     <button
       onClick={onClick}
-      className={`text-left rounded-lg border border-gray-200 dark:border-gray-700 border-l-4 ${color} px-3 py-3 lg:py-2 min-h-[4rem] lg:min-h-0 hover:bg-green-50 dark:hover:bg-gray-700 hover:border-green-400 active:bg-green-100 dark:active:bg-gray-600`}
+      className={`relative text-left rounded-lg border border-gray-200 dark:border-gray-700 border-l-4 ${color} px-3 py-3 min-h-[4.5rem] hover:bg-green-50 dark:hover:bg-gray-700 hover:border-green-400 active:bg-green-100 dark:active:bg-gray-600 ${count ? 'bg-green-50/70 dark:bg-green-900/20' : ''}`}
     >
-      <span className="text-base lg:text-sm font-medium leading-tight line-clamp-2 lg:block lg:truncate">{product.name}</span>
-      <span className="flex items-center gap-1 text-sm lg:text-xs text-gray-500 dark:text-gray-400 mt-1 lg:mt-0.5">
+      {count > 0 && (
+        <span className="absolute -top-2 -right-2 min-w-[1.5rem] h-6 px-1.5 rounded-full bg-green-600 text-white text-xs font-bold flex items-center justify-center shadow" aria-label={`${count} na venda`}>{count}</span>
+      )}
+      <span className="text-base font-medium leading-tight line-clamp-2">{product.name}</span>
+      <span className="flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 mt-1">
         {brl(product.price)}{product.soldBy === 'KG' ? '/kg' : ''}
         {product.soldBy === 'KG' && <LuScale size={12} />}
       </span>
