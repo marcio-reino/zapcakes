@@ -283,16 +283,23 @@ function Stat({ label, value, hint }) {
   )
 }
 
+// Valor em reais digitado como na maquininha: "150800" → "1.508,00". Apagar tudo deixa o campo vazio (não contado).
+function moneyMask(raw) {
+  const digits = String(raw).replace(/\D/g, '').slice(0, 12)
+  if (!digits) return ''
+  return (Number(digits) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
 function MoneyInput({ value, onChange, label }) {
   return (
     <div className="relative flex-1">
       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-base md:text-sm">R$</span>
       <input
-        inputMode="decimal"
+        inputMode="numeric"
         value={value}
         placeholder="0,00"
         aria-label={label}
-        onChange={(e) => onChange(e.target.value.replace(/[^\d.,]/g, ''))}
+        onChange={(e) => onChange(moneyMask(e.target.value))}
         className="w-full pl-10 pr-3 py-2.5 md:py-2 text-right rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white text-base md:text-sm tabular-nums"
       />
     </div>
