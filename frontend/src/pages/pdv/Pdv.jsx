@@ -336,9 +336,9 @@ export default function Pdv() {
     else handleCode(query)
   }
 
-  async function openCash(openingAmount) {
+  async function openCash(openingAmount, operatorId) {
     try {
-      const { data } = await api.post('/pdv/session/open', { openingAmount })
+      const { data } = await api.post('/pdv/session/open', { openingAmount, ...(operatorId ? { operatorId } : {}) })
       setSession(data.session)
       setCart([])
       toast.success('Caixa aberto')
@@ -678,13 +678,9 @@ export default function Pdv() {
             {/* Atalhos (só com teclado, no PC) */}
             <div className="hidden lg:flex shrink-0 flex-wrap gap-x-6 gap-y-1 px-5 py-2.5 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-400">
               <Shortcut k="F2" label="Buscar" />
-              <Shortcut k="F4" label="Produtos" />
-              <Shortcut k="F6" label="Importar nota" />
-              <Shortcut k="F7" label="Câmera" />
-              <Shortcut k="F8" label="Sangria" />
               <Shortcut k="F9" label="Remover último item" />
               <Shortcut k="F10" label="Cobrar" />
-              <Shortcut k="Esc" label="Limpar / fechar janela" />
+              <Shortcut k="Esc" label="Limpar" />
             </div>
           </section>
 

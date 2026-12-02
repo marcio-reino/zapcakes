@@ -1,8 +1,11 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
-import { FiUnlock, FiLock, FiArrowLeft, FiCheckCircle, FiArrowUpCircle, FiArrowDownCircle, FiAlertTriangle } from 'react-icons/fi'
+import {
+  FiUnlock, FiLock, FiArrowLeft, FiCheckCircle, FiArrowUpCircle, FiArrowDownCircle, FiAlertTriangle,
+  FiUsers, FiPlus, FiEdit2, FiTrash2, FiUserX, FiUserCheck,
+} from 'react-icons/fi'
 import api from '../../services/api.js'
-import { Numpad, useDigitEntry, METHOD_ICONS } from './PdvModals.jsx'
+import { Numpad, useDigitEntry, METHOD_ICONS, PdvModal } from './PdvModals.jsx'
 import { PAYMENT_METHODS, brl, round2 } from './pdvUtils.js'
 
 const timeOf = (d) => (d ? new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '')
@@ -11,19 +14,39 @@ const dateTimeOf = (d) => (d ? new Date(d).toLocaleString('pt-BR', { day: '2-dig
 // ---------------------------------------------------------------------------
 // Abertura de caixa
 // ---------------------------------------------------------------------------
+const LAST_OPERATOR = 'pdv.lastOperator' // último operador escolhido neste aparelho
+
 export function OpenCashScreen({ operatorName, onOpen }) {
   const [saving, setSaving] = useState(false)
-  const entry = useDigitEntry(0, { onEnter: () => submit() })
+  const [operators, setOperators] = useState(null) // null = carregando
+  const [operatorId, setOperatorId] = useState(() => { try { return localStorage.getItem(LAST_OPERATOR) || '' } catch { return '' } })
+  const [managing, setManaging] = useState(false)
+  const entry = useDigitEntry(0, { onEnter: () => submit(), enabled: !managing })
+
+  const loadOperators = useCallback(async () => {
+    try {
+      const { data } = await api.get('/pdv/operators')
+      setOperators(data)
+      // Operador guardado que foi excluído ou desativado: volta para o dono da conta
+      setOperatorId((cur) => (cur && !data.some((o) => String(o.id) === String(cur) && o.active) ? '' : cur))
+    } catch {
+      setOperators((l) => l || [])
+    }
+  }, [])
+  useEffect(() => { loadOperators() }, [loadOperators])
 
   async function submit() {
     if (saving) return
     setSaving(true)
     try {
-      await onOpen(entry.value / 100)
+      try { localStorage.setItem(LAST_OPERATOR, operatorId) } catch { /* sem armazenamento */ }
+      await onOpen(entry.value / 100, operatorId ? Number(operatorId) : null)
     } finally {
       setSaving(false)
     }
   }
+
+  const activeOperators = (operators || []).filter((o) => o.active)
 
   return (
     <div className="flex-1 overflow-y-auto bg-white lg:bg-gray-100 dark:bg-gray-900 flex lg:items-center justify-center p-0 md:p-6">
@@ -38,8 +61,27 @@ export function OpenCashScreen({ operatorName, onOpen }) {
           </div>
         </div>
 
-        <div className="rounded-xl bg-gray-50 dark:bg-gray-900/40 px-4 py-3 text-sm text-gray-600 dark:text-gray-300">
-          Operador: <b className="text-gray-900 dark:text-white">{operatorName || '—'}</b>
+        <div>
+          <label htmlFor="pdv-open-operator" className="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">Operador</label>
+          <div className="flex gap-2">
+            <select
+              id="pdv-open-operator"
+              value={operatorId}
+              onChange={(e) => setOperatorId(e.target.value)}
+              className="flex-1 min-w-0 px-3 py-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-base text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-green-600"
+            >
+              <option value="">{operatorName || 'Dono da conta'}{activeOperators.length ? ' (dono da conta)' : ''}</option>
+              {activeOperators.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select>
+            <button
+              type="button"
+              onClick={() => setManaging(true)}
+              className="shrink-0 flex items-center gap-2 px-4 rounded-xl border-2 border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 font-medium"
+              title="Cadastrar, editar ou excluir operadores"
+            >
+              <FiUsers size={18} /> <span className="hidden sm:inline">Operadores</span>
+            </button>
+          </div>
         </div>
 
         <div className="rounded-2xl border-2 border-green-600 px-4 py-3 text-right">
@@ -53,7 +95,114 @@ export function OpenCashScreen({ operatorName, onOpen }) {
           {saving ? 'Abrindo…' : 'Abrir caixa'}
         </button>
       </div>
+
+      {managing && (
+        <OperatorsModal
+          operators={operators || []}
+          onChanged={loadOperators}
+          onPick={(id) => { setOperatorId(String(id)); setManaging(false) }}
+          onClose={() => setManaging(false)}
+        />
+      )}
     </div>
+  )
+}
+
+// Cadastro de operadores do caixa: novo, renomear, ativar/desativar e excluir
+function OperatorsModal({ operators, onChanged, onPick, onClose }) {
+  const [newName, setNewName] = useState('')
+  const [editing, setEditing] = useState(null) // { id, name }
+  const [busy, setBusy] = useState(false)
+
+  async function run(fn, okMsg) {
+    if (busy) return false
+    setBusy(true)
+    try {
+      await fn()
+      await onChanged()
+      if (okMsg) toast.success(okMsg)
+      return true
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Não foi possível salvar')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function add(e) {
+    e.preventDefault()
+    const name = newName.trim()
+    if (!name) return toast.error('Informe o nome do operador')
+    if (await run(() => api.post('/pdv/operators', { name }), 'Operador cadastrado')) setNewName('')
+  }
+  async function saveEdit() {
+    const name = editing.name.trim()
+    if (!name) return toast.error('Informe o nome do operador')
+    if (await run(() => api.put(`/pdv/operators/${editing.id}`, { name }), 'Operador atualizado')) setEditing(null)
+  }
+  const toggle = (o) => run(() => api.put(`/pdv/operators/${o.id}`, { active: !o.active }), o.active ? 'Operador desativado' : 'Operador ativado')
+  function remove(o) {
+    const history = o.sessions ? ` Os ${o.sessions} caixa(s) que ${o.name} já abriu continuam com o nome no histórico.` : ''
+    if (!window.confirm(`Excluir o operador ${o.name}?${history}`)) return
+    run(() => api.delete(`/pdv/operators/${o.id}`), 'Operador excluído')
+  }
+
+  const input = 'flex-1 min-w-0 px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-base focus:outline-none focus:ring-2 focus:ring-green-600'
+
+  return (
+    <PdvModal title="Operadores do caixa" onClose={onClose}>
+      <form onSubmit={add} className="flex gap-2">
+        <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Nome do novo operador" maxLength={100} className={input} aria-label="Nome do novo operador" />
+        <button type="submit" disabled={busy} className="shrink-0 flex items-center gap-2 px-4 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">
+          <FiPlus size={18} /> <span className="hidden sm:inline">Adicionar</span>
+        </button>
+      </form>
+
+      {operators.length === 0 ? (
+        <p className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">Nenhum operador ainda. Sem cadastro, o caixa abre no nome do dono da conta.</p>
+      ) : (
+        <ul className="mt-4 divide-y divide-gray-200 dark:divide-gray-700 rounded-xl border border-gray-200 dark:border-gray-700">
+          {operators.map((o) => (
+            <li key={o.id} className={`flex items-center gap-2 px-3 py-2.5 ${o.active ? '' : 'opacity-60'}`}>
+              {editing?.id === o.id ? (
+                <>
+                  <input
+                    autoFocus
+                    value={editing.name}
+                    onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveEdit() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null) } }}
+                    maxLength={100}
+                    className={`${input} py-2`}
+                    aria-label={`Novo nome de ${o.name}`}
+                  />
+                  <button onClick={saveEdit} disabled={busy} className="px-3 py-2 rounded-lg bg-green-600 text-white text-sm font-semibold disabled:opacity-50">Salvar</button>
+                  <button onClick={() => setEditing(null)} className="px-2 py-2 text-sm">Cancelar</button>
+                </>
+              ) : (
+                <>
+                  <span className="flex-1 min-w-0">
+                    <span className="block font-medium text-gray-900 dark:text-white truncate">{o.name}</span>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      {o.active ? 'Ativo' : 'Desativado'}{o.sessions ? ` · ${o.sessions} ${o.sessions === 1 ? 'caixa aberto' : 'caixas abertos'}` : ''}
+                    </span>
+                  </span>
+                  {o.active && (
+                    <button onClick={() => onPick(o.id)} className="px-3 py-2 rounded-lg border border-green-600 text-green-700 dark:text-green-400 text-sm font-semibold hover:bg-green-50 dark:hover:bg-green-900/30">Usar</button>
+                  )}
+                  <button onClick={() => setEditing({ id: o.id, name: o.name })} title="Renomear" aria-label={`Renomear ${o.name}`} className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"><FiEdit2 /></button>
+                  <button onClick={() => toggle(o)} disabled={busy} title={o.active ? 'Desativar' : 'Ativar'} aria-label={`${o.active ? 'Desativar' : 'Ativar'} ${o.name}`} className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700">
+                    {o.active ? <FiUserX /> : <FiUserCheck />}
+                  </button>
+                  <button onClick={() => remove(o)} disabled={busy} title="Excluir" aria-label={`Excluir ${o.name}`} className="p-2 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"><FiTrash2 /></button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">Desativado some da lista de abertura do caixa, mas continua no histórico.</p>
+    </PdvModal>
   )
 }
 

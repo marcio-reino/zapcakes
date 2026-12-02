@@ -81,9 +81,17 @@ export class PdvCashController {
       defaultRegister(userId),
       prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
     ])
-    const operatorName = String(request.body?.operatorName || user?.name || 'Operador').trim().slice(0, 100)
+    // Operador escolhido na abertura (cadastro de operadores); sem escolha, o dono da conta
+    let operatorId = null
+    let operatorName = String(request.body?.operatorName || user?.name || 'Operador').trim().slice(0, 100)
+    if (request.body?.operatorId) {
+      const op = await prisma.pdvOperator.findFirst({ where: { id: Number(request.body.operatorId), userId, active: true } })
+      if (!op) return reply.status(400).send({ error: 'Operador não encontrado ou desativado' })
+      operatorId = op.id
+      operatorName = op.name
+    }
     const session = await prisma.cashSession.create({
-      data: { userId, registerId: register.id, operatorName, openingAmount },
+      data: { userId, registerId: register.id, operatorId, operatorName, openingAmount },
       include: { register: true },
     })
     return reply.status(201).send({ session: presentSession(session), ...(await sessionSummary(session)) })

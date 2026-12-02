@@ -48,6 +48,7 @@ model User {
   purchaseInvoices      PurchaseInvoice[]
   payables              PayableInstallment[]
   pdvRegisters          PdvRegister[]
+  pdvOperators          PdvOperator[]
   cashSessions          CashSession[]
   sales                 Sale[]
   certificate           DigitalCertificate?
@@ -918,6 +919,22 @@ model PdvRegister {
   @@map("pdv_registers")
 }
 
+// Operadores do caixa (quem abre e trabalha no PDV). O nome também fica gravado no caixa aberto.
+model PdvOperator {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  name      String   @db.VarChar(100)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions CashSession[]
+
+  @@unique([userId, name])
+  @@map("pdv_operators")
+}
+
 enum CashSessionStatus {
   OPEN
   CLOSED
@@ -928,6 +945,7 @@ model CashSession {
   id            Int               @id @default(autoincrement())
   userId        Int               @map("user_id")
   registerId    Int               @map("register_id")
+  operatorId    Int?              @map("operator_id")
   operatorName  String            @map("operator_name") @db.VarChar(100)
   openingAmount Decimal           @map("opening_amount") @db.Decimal(12, 2)
   status        CashSessionStatus @default(OPEN)
@@ -942,6 +960,7 @@ model CashSession {
 
   user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   register  PdvRegister    @relation(fields: [registerId], references: [id])
+  operator  PdvOperator?   @relation(fields: [operatorId], references: [id], onDelete: SetNull)
   movements CashMovement[]
   sales     Sale[]
 

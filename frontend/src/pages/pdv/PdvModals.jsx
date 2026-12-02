@@ -10,7 +10,7 @@ export const METHOD_ICONS = { CASH: LuBanknote, PIX: MdPix, DEBIT: LuCreditCard,
 // Entrada numérica estilo maquininha: os dígitos entram pela direita (centavos ou gramas).
 // Funciona pelo teclado numérico na tela e pelo teclado físico.
 // ---------------------------------------------------------------------------
-export function useDigitEntry(initial = 0, { onEnter, maxDigits = 8 } = {}) {
+export function useDigitEntry(initial = 0, { onEnter, maxDigits = 8, enabled = true } = {}) {
   const [value, setValue] = useState(initial)
   const fresh = useRef(true) // o primeiro dígito substitui o valor sugerido
 
@@ -34,6 +34,7 @@ export function useDigitEntry(initial = 0, { onEnter, maxDigits = 8 } = {}) {
   enterRef.current = onEnter
 
   useEffect(() => {
+    if (!enabled) return undefined // outra janela aberta por cima: o teclado é dela
     function onKey(e) {
       const tag = e.target?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
@@ -44,7 +45,7 @@ export function useDigitEntry(initial = 0, { onEnter, maxDigits = 8 } = {}) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [press])
+  }, [press, enabled])
 
   return { value, press, reset }
 }
