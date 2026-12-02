@@ -569,12 +569,11 @@ export default function Pdv() {
                 <button
                   type="button"
                   onClick={() => setModal({ type: 'camera' })}
-                  className="shrink-0 flex items-center gap-2 px-4 md:px-5 rounded-xl bg-gray-900 dark:bg-gray-700 text-white hover:bg-black"
+                  className="shrink-0 flex items-center justify-center px-4 md:px-5 rounded-xl bg-gray-900 dark:bg-gray-700 text-white hover:bg-black"
                   title="Ler pela câmera (F7)"
                   aria-label="Ler pela câmera"
                 >
-                  <FiCamera size={20} />
-                  <span className="hidden sm:inline text-sm font-medium">Câmera</span>
+                  <FiCamera size={22} />
                 </button>
               </form>
               {notFound ? (
