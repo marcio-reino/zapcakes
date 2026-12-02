@@ -8,7 +8,7 @@ const timeOf = (d) => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit',
 const methodName = (id) => PAYMENT_METHODS.find((m) => m.id === id)?.short || id
 
 // Vendas do caixa aberto, com detalhe dos itens e cancelamento (com motivo)
-export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChanged }) {
+export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChanged, title }) {
   const [sales, setSales] = useState(null)
   const [open, setOpen] = useState(null)
   const [cancelling, setCancelling] = useState(null) // { id, reason }
@@ -55,7 +55,7 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
       <aside onClick={(e) => e.stopPropagation()} className="w-full max-w-xl h-full flex flex-col bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 shadow-2xl" aria-label="Vendas do caixa">
         <header className="shrink-0 flex items-center justify-between px-5 py-4 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
           <div>
-            <h2 className="text-lg font-bold">Vendas do caixa</h2>
+            <h2 className="text-lg font-bold">Vendas · {title || 'este caixa'}</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400">{completed.length} {completed.length === 1 ? 'venda' : 'vendas'} · {brl(total)}</p>
           </div>
           <button onClick={onClose} className="p-2 -mr-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700" aria-label="Fechar"><FiX size={22} /></button>

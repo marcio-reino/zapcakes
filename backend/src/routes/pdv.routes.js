@@ -5,6 +5,7 @@ import { PdvCashController } from '../controllers/pdv-cash.controller.js'
 import { SupplierController } from '../controllers/supplier.controller.js'
 import { PdvCustomerController } from '../controllers/pdv-customer.controller.js'
 import { PdvOperatorController } from '../controllers/pdv-operator.controller.js'
+import { PdvRegisterController } from '../controllers/pdv-register.controller.js'
 
 export async function pdvRoutes(app) {
   const controller = new PdvController()
@@ -14,6 +15,7 @@ export async function pdvRoutes(app) {
   const suppliers = new SupplierController()
   const customers = new PdvCustomerController()
   const operators = new PdvOperatorController()
+  const registers = new PdvRegisterController()
 
   app.addHook('onRequest', app.authenticate)
 
@@ -21,6 +23,12 @@ export async function pdvRoutes(app) {
   app.get('/products', controller.products)
   app.put('/products/order', controller.saveOrder)
   app.get('/products/sales-rank', controller.salesRank)
+
+  // Caixas (cadastro e situação)
+  app.get('/registers', registers.list)
+  app.post('/registers', registers.create)
+  app.put('/registers/:id', registers.update)
+  app.delete('/registers/:id', registers.remove)
 
   // Operadores do caixa
   app.get('/operators', operators.list)

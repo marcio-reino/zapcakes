@@ -219,9 +219,11 @@ export function QuantityPicker({ product, onCancel, onConfirm }) {
   const [qty, setQty] = useState(1)
   const set = (v) => setQty(Math.max(1, Math.min(999, Math.floor(Number(v) || 0))))
 
+  // O leitor de código de barras manda um Enter logo depois dos números: esse Enter não confirma a quantidade
+  const openedAt = useRef(Date.now())
   useEffect(() => {
     function onKey(e) {
-      if (e.key === 'Enter') { e.preventDefault(); onConfirm(qty) }
+      if (e.key === 'Enter') { e.preventDefault(); if (Date.now() - openedAt.current > 350) onConfirm(qty) }
       else if (e.key === 'Escape') { e.preventDefault(); onCancel() }
     }
     window.addEventListener('keydown', onKey)

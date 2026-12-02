@@ -61,9 +61,11 @@ async function defaultRegister(userId) {
 }
 
 export class PdvCashController {
+  // Caixa aberto deste aparelho: o do caixa informado (?registerId=); sem ele, o aberto mais recente
   async current(request) {
+    const registerId = Number(request.query?.registerId) || null
     const session = await prisma.cashSession.findFirst({
-      where: { userId: request.user.id, status: 'OPEN' },
+      where: { userId: request.user.id, status: 'OPEN', ...(registerId ? { registerId } : {}) },
       include: { register: true },
       orderBy: { openedAt: 'desc' },
     })
@@ -75,12 +77,17 @@ export class PdvCashController {
     const userId = request.user.id
     const openingAmount = round2(request.body?.openingAmount)
     if (!(openingAmount >= 0)) return reply.status(400).send({ error: 'Troco inicial inválido' })
-    const already = await prisma.cashSession.findFirst({ where: { userId, status: 'OPEN' }, select: { id: true } })
-    if (already) return reply.status(409).send({ error: 'Já existe um caixa aberto' })
-    const [register, user] = await Promise.all([
-      defaultRegister(userId),
-      prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
-    ])
+    // Caixa escolhido na abertura (cada caixa pode estar aberto em um aparelho ao mesmo tempo)
+    let register
+    if (request.body?.registerId) {
+      register = await prisma.pdvRegister.findFirst({ where: { id: Number(request.body.registerId), userId, active: true } })
+      if (!register) return reply.status(400).send({ error: 'Caixa não encontrado ou desativado' })
+    } else {
+      register = await defaultRegister(userId)
+    }
+    const already = await prisma.cashSession.findFirst({ where: { userId, registerId: register.id, status: 'OPEN' }, select: { id: true, operatorName: true } })
+    if (already) return reply.status(409).send({ error: `O ${register.name} já está aberto (${already.operatorName}). Escolha outro caixa ou feche este.` })
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } })
     // Operador escolhido na abertura (cadastro de operadores); sem escolha, o dono da conta
     let operatorId = null
     let operatorName = String(request.body?.operatorName || user?.name || 'Operador').trim().slice(0, 100)

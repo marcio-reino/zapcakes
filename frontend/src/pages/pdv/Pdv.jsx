@@ -27,6 +27,7 @@ import { ProductsModal } from './PdvProducts.jsx'
 import { SuppliersModal } from './PdvSuppliers.jsx'
 import { OrderCustomerModal } from './PdvOrderCustomer.jsx'
 import { CategoryProductsModal, QuantityPicker } from './PdvCategoryProducts.jsx'
+import { RegistersModal } from './PdvRegisters.jsx'
 import { VirtualKeyboard } from './PdvKeyboard.jsx'
 
 const VK_KEY = 'pdv.vkeyboard'
@@ -119,11 +120,17 @@ export default function Pdv() {
   const screen = session === undefined ? 'loading' : session === null ? 'open' : closing ? 'close' : 'sale'
 
   const sessionKey = `pdv.session.${user?.id}`
+  // Caixa deste aparelho (cada aparelho trabalha em um caixa; vários caixas podem estar abertos)
+  const registerKey = `pdv.register.${user?.id}`
+  const readRegister = useCallback(() => { try { return Number(localStorage.getItem(registerKey)) || null } catch { return null } }, [registerKey])
+  const saveRegister = useCallback((id) => { try { if (id) localStorage.setItem(registerKey, String(id)) } catch { /* sem armazenamento */ } }, [registerKey])
   const loadSession = useCallback(async () => {
     try {
-      const { data } = await api.get('/pdv/session/current')
+      const registerId = readRegister()
+      const { data } = await api.get('/pdv/session/current', { params: registerId ? { registerId } : {} })
       setSession(data.session)
       setSessionError(false)
+      if (data.session?.register?.id) saveRegister(data.session.register.id)
       try { localStorage.setItem(sessionKey, JSON.stringify(data.session)) } catch { /* sem armazenamento */ }
       return data.session
     } catch (err) {
@@ -137,7 +144,7 @@ export default function Pdv() {
       setSessionError(true)
       return undefined
     }
-  }, [sessionKey])
+  }, [sessionKey, readRegister, saveRegister])
 
   // Fila de vendas sem internet
   const sync = usePdvSync(user?.id, (payload) => api.post('/pdv/sales', payload), (sent) => {
@@ -385,9 +392,10 @@ export default function Pdv() {
     else handleCode(query)
   }
 
-  async function openCash(openingAmount, operatorId) {
+  async function openCash(openingAmount, operatorId, registerId) {
     try {
-      const { data } = await api.post('/pdv/session/open', { openingAmount, ...(operatorId ? { operatorId } : {}) })
+      const { data } = await api.post('/pdv/session/open', { openingAmount, ...(operatorId ? { operatorId } : {}), ...(registerId ? { registerId } : {}) })
+      saveRegister(data.session?.register?.id || registerId)
       setSession(data.session)
       setCart([])
       toast.success('Caixa aberto')
@@ -449,6 +457,16 @@ export default function Pdv() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
+
+  // Digitando na busca (ou no teclado virtual): quando os números completam um código de barras
+  // cadastrado, ou um NCM de 8 dígitos de um produto só, o produto entra sem precisar de Enter
+  useEffect(() => {
+    const q = query.trim()
+    if (!/^\d{8,14}$/.test(q)) return
+    const byBarcode = [8, 12, 13, 14].includes(q.length) && products.some((p) => p.barcode === q)
+    const byNcm = q.length === 8 && products.filter((p) => p.ncm === q).length === 1
+    if (byBarcode || byNcm) handleCode(q)
+  }, [query]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -522,7 +540,7 @@ export default function Pdv() {
                 )}
                 <MenuItem icon={FiArrowUpCircle} label="Sangria" hint="F8" onClick={() => { setMenuOpen(false); setModal({ type: 'cash', initialType: 'SANGRIA' }) }} />
                 <MenuItem icon={FiArrowDownCircle} label="Suprimento" onClick={() => { setMenuOpen(false); setModal({ type: 'cash', initialType: 'SUPRIMENTO' }) }} />
-                <MenuItem icon={FiList} label="Vendas do caixa" onClick={() => { setMenuOpen(false); if (session) setModal({ type: 'sales' }) }} />
+                <MenuItem icon={FiList} label="Caixas" onClick={() => { setMenuOpen(false); setModal({ type: 'registers' }) }} />
                 <MenuItem icon={FiLock} label="Fechar caixa" onClick={() => { setMenuOpen(false); if (session) setClosing(true) }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
                 <MenuItem icon={LuPackage} label="Produtos" hint="F4" onClick={() => { setMenuOpen(false); setModal({ type: 'products' }) }} />
@@ -584,8 +602,7 @@ export default function Pdv() {
           ) : <p>Carregando o caixa…</p>}
         </div>
       )}
-      {screen === 'open' && <OpenCashScreen operatorName={user?.name} onOpen={openCash} />}
-      {screen === 'close' && (
+      {screen === 'open' && <OpenCashScreen operatorName={user?.name} onOpen={openCash} initialRegisterId={readRegister()} />}      {screen === 'close' && (
         <CloseCashScreen
           sessionId={session.id}
           pendingSales={sync.pending + sync.failed}
@@ -920,8 +937,26 @@ export default function Pdv() {
           scale={scale} scales={PDV_SCALES} onScale={setScale}
           onInstall={async () => { const r = await app.install(); if (r === null) setModal({ type: 'install' }); else if (r) toast.success('PDV instalado') }} />
       )}
-      {modal?.type === 'sales' && session && (
-        <SalesPanel sessionId={session.id} queue={sync.queue} onDiscard={sync.discard} onClose={closeModal} />
+      {modal?.type === 'sales' && (modal.sessionId || session) && (() => {
+        // Vendas de um caixa: o deste aparelho (com as vendas guardadas sem internet) ou outro da lista de Caixas
+        const sid = modal.sessionId || session.id
+        const mine = sid === session?.id
+        return (
+          <SalesPanel
+            sessionId={sid}
+            title={modal.title}
+            queue={mine ? sync.queue : []}
+            onDiscard={sync.discard}
+            onClose={() => (modal.back ? setModal(modal.back) : closeModal())}
+          />
+        )
+      })()}
+      {modal?.type === 'registers' && (
+        <RegistersModal
+          currentRegisterId={session?.register?.id || readRegister()}
+          onClose={closeModal}
+          onOpenSales={(r) => setModal({ type: 'sales', sessionId: r.lastSession.id, title: r.name, back: { type: 'registers' } })}
+        />
       )}
       {modal?.type === 'payables' && (
         <PayablesPanel onClose={closeModal} onChanged={reloadPayables} />

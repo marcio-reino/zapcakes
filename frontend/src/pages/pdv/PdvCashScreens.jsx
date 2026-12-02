@@ -16,8 +16,23 @@ const dateTimeOf = (d) => (d ? new Date(d).toLocaleString('pt-BR', { day: '2-dig
 // ---------------------------------------------------------------------------
 const LAST_OPERATOR = 'pdv.lastOperator' // último operador escolhido neste aparelho
 
-export function OpenCashScreen({ operatorName, onOpen }) {
+export function OpenCashScreen({ operatorName, onOpen, initialRegisterId }) {
   const [saving, setSaving] = useState(false)
+  // Caixa que está sendo iniciado (lembra o deste aparelho; caixa já aberto em outro aparelho aparece marcado)
+  const [registers, setRegisters] = useState(null)
+  const [registerId, setRegisterId] = useState(initialRegisterId ? String(initialRegisterId) : '')
+  useEffect(() => {
+    api.get('/pdv/registers').then(({ data }) => {
+      const usable = data.filter((r) => r.active)
+      setRegisters(usable)
+      setRegisterId((cur) => {
+        const free = (r) => r.lastSession?.status !== 'OPEN'
+        if (cur && usable.some((r) => String(r.id) === cur && free(r))) return cur
+        return String((usable.find(free) || usable[0])?.id || '')
+      })
+    }).catch(() => setRegisters([]))
+  }, [])
+  const currentRegister = (registers || []).find((r) => String(r.id) === registerId)
   const [operators, setOperators] = useState(null) // null = carregando
   const [operatorId, setOperatorId] = useState(() => { try { return localStorage.getItem(LAST_OPERATOR) || '' } catch { return '' } })
   const [managing, setManaging] = useState(false)
@@ -40,7 +55,7 @@ export function OpenCashScreen({ operatorName, onOpen }) {
     setSaving(true)
     try {
       try { localStorage.setItem(LAST_OPERATOR, operatorId) } catch { /* sem armazenamento */ }
-      await onOpen(entry.value / 100, operatorId ? Number(operatorId) : null)
+      await onOpen(entry.value / 100, operatorId ? Number(operatorId) : null, registerId ? Number(registerId) : null)
     } finally {
       setSaving(false)
     }
@@ -55,11 +70,31 @@ export function OpenCashScreen({ operatorName, onOpen }) {
           <span className="w-12 h-12 rounded-xl bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400 flex items-center justify-center">
             <FiUnlock size={22} />
           </span>
-          <div>
-            <h1 className="text-2xl md:text-xl font-bold text-gray-900 dark:text-white">Abrir caixa</h1>
+          <div className="min-w-0">
+            <h1 className="text-2xl md:text-xl font-bold text-gray-900 dark:text-white truncate">
+              Abrir caixa{currentRegister ? <span className="text-green-700 dark:text-green-400"> · {currentRegister.name}</span> : ''}
+            </h1>
             <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Informe o dinheiro que está na gaveta para troco</p>
           </div>
         </div>
+
+        {registers && registers.length > 1 && (
+          <div>
+            <label htmlFor="pdv-open-register" className="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">Caixa</label>
+            <select
+              id="pdv-open-register"
+              value={registerId}
+              onChange={(e) => setRegisterId(e.target.value)}
+              className="w-full px-3 py-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-base text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-green-600"
+            >
+              {registers.map((r) => (
+                <option key={r.id} value={r.id} disabled={r.lastSession?.status === 'OPEN'}>
+                  {r.name}{r.lastSession?.status === 'OPEN' ? ` — aberto (${r.lastSession.operatorName})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div>
           <label htmlFor="pdv-open-operator" className="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">Operador</label>
