@@ -133,10 +133,10 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
                           </span>
                           {s && <FiChevronRight className="mt-3 shrink-0 text-gray-400" />}
                         </button>
-                        <div className="flex justify-end gap-1 px-3 pb-3">
-                          <button onClick={() => setEditing({ id: r.id, name: r.name })} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"><FiEdit2 size={14} /> Renomear</button>
-                          <button onClick={() => toggle(r)} disabled={busy} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"><FiPower size={14} /> {r.active ? 'Desativar' : 'Ativar'}</button>
-                          {!r.sessions && <button onClick={() => remove(r)} disabled={busy} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"><FiTrash2 size={14} /> Excluir</button>}
+                        <div className="flex justify-end gap-2 px-3 pb-3">
+                          <button onClick={() => setEditing({ id: r.id, name: r.name })} className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium bg-gray-100 hover:bg-gray-200 text-gray-700 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100"><FiEdit2 size={14} /> Renomear</button>
+                          <button onClick={() => toggle(r)} disabled={busy} className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium disabled:opacity-50 ${r.active ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 dark:bg-amber-900/40 dark:hover:bg-amber-900/60 dark:text-amber-100' : 'bg-green-100 hover:bg-green-200 text-green-800 dark:bg-green-900/40 dark:text-green-200'}`}><FiPower size={14} /> {r.active ? 'Desativar' : 'Ativar'}</button>
+                          {!r.sessions && <button onClick={() => remove(r)} disabled={busy} className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium bg-red-100 hover:bg-red-200 text-red-700 dark:bg-red-900/40 dark:hover:bg-red-900/60 dark:text-red-200 disabled:opacity-50"><FiTrash2 size={14} /> Excluir</button>}
                         </div>
                       </>
                     )}
