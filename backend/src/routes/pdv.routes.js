@@ -28,7 +28,6 @@ export async function pdvRoutes(app) {
   app.get('/registers', registers.list)
   app.post('/registers', registers.create)
   app.put('/registers/:id', registers.update)
-  app.delete('/registers/:id', registers.remove)
 
   // Operadores do caixa
   app.get('/operators', operators.list)

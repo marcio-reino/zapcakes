@@ -73,15 +73,5 @@ export class PdvRegisterController {
     const saved = await prisma.pdvRegister.update({ where: { id }, data })
     return { id: saved.id, name: saved.name, active: saved.active }
   }
-
-  // Excluir só caixa que nunca foi aberto; com histórico, desative
-  async remove(request, reply) {
-    const userId = request.user.id
-    const id = Number(request.params.id)
-    const r = await prisma.pdvRegister.findFirst({ where: { id, userId }, include: { _count: { select: { sessions: true } } } })
-    if (!r) return reply.status(404).send({ error: 'Caixa não encontrado' })
-    if (r._count.sessions) return reply.status(409).send({ error: 'Este caixa já tem vendas no histórico. Desative em vez de excluir.' })
-    await prisma.pdvRegister.delete({ where: { id } })
-    return { ok: true }
-  }
+  // Caixa nunca é excluído (decisão do dono): só desativado ou ativado
 }

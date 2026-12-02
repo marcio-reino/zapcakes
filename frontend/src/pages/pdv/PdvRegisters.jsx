@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
-import { FiX, FiPlus, FiEdit2, FiTrash2, FiPower, FiChevronRight, FiMonitor } from 'react-icons/fi'
+import { FiX, FiPlus, FiEdit2, FiPower, FiChevronRight, FiMonitor } from 'react-icons/fi'
 import api from '../../services/api.js'
 import { brl } from './pdvUtils.js'
 
-// Caixas do PDV: cadastro (novo, renomear, desativar, excluir) e situação de cada um.
+// Caixas do PDV: cadastro (novo, renomear, desativar/ativar; caixa nunca é excluído) e situação de cada um.
 // Tocar num caixa abre o resumo das vendas do caixa aberto (ou do último, se estiver fechado).
 
 const hm = (d) => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
@@ -64,11 +64,8 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
     if (!editing.name.trim()) return toast.error('Informe o nome do caixa')
     if (await run(() => api.put(`/pdv/registers/${editing.id}`, { name: editing.name.trim() }), 'Caixa renomeado')) setEditing(null)
   }
+  // Caixa nunca é excluído: só desativado (some da abertura) ou ativado de novo
   const toggle = (r) => run(() => api.put(`/pdv/registers/${r.id}`, { active: !r.active }), r.active ? 'Caixa desativado' : 'Caixa ativado')
-  function remove(r) {
-    if (!window.confirm(`Excluir o ${r.name}?`)) return
-    run(() => api.delete(`/pdv/registers/${r.id}`), 'Caixa excluído')
-  }
 
   const openCount = (list || []).filter((r) => r.lastSession?.status === 'OPEN').length
 
@@ -94,7 +91,7 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
                 const isOpen = s?.status === 'OPEN'
                 const mine = r.id === currentRegisterId
                 return (
-                  <div key={r.id} className={`rounded-xl bg-white dark:bg-gray-800 shadow-sm border-2 ${mine ? 'border-green-600' : 'border-transparent'} ${r.active ? '' : 'opacity-60'}`}>
+                  <div key={r.id} className={`rounded-xl bg-white dark:bg-gray-800 shadow-sm border-2 ${mine ? 'border-green-600' : 'border-transparent'}`}>
                     {editing?.id === r.id ? (
                       <div className="flex items-center gap-2 p-4">
                         <input autoFocus value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })}
@@ -108,7 +105,7 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
                       <>
                         <button
                           onClick={() => (s ? onOpenSales(r) : toast('Este caixa ainda não foi aberto'))}
-                          className="w-full text-left p-4 flex items-start gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/40 rounded-t-xl"
+                          className={`w-full text-left p-4 flex items-start gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/40 rounded-t-xl ${r.active ? '' : 'opacity-60'}`}
                         >
                           <span className={`mt-0.5 w-10 h-10 shrink-0 rounded-xl flex items-center justify-center ${isOpen ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' : 'bg-gray-100 text-gray-500 dark:bg-gray-700'}`}>
                             <FiMonitor size={20} />
@@ -135,8 +132,11 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
                         </button>
                         <div className="flex justify-end gap-2 px-3 pb-3">
                           <button onClick={() => setEditing({ id: r.id, name: r.name })} className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium bg-gray-100 hover:bg-gray-200 text-gray-700 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100"><FiEdit2 size={14} /> Renomear</button>
-                          <button onClick={() => toggle(r)} disabled={busy} className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium disabled:opacity-50 ${r.active ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 dark:bg-amber-900/40 dark:hover:bg-amber-900/60 dark:text-amber-100' : 'bg-green-100 hover:bg-green-200 text-green-800 dark:bg-green-900/40 dark:text-green-200'}`}><FiPower size={14} /> {r.active ? 'Desativar' : 'Ativar'}</button>
-                          {!r.sessions && <button onClick={() => remove(r)} disabled={busy} className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium bg-red-100 hover:bg-red-200 text-red-700 dark:bg-red-900/40 dark:hover:bg-red-900/60 dark:text-red-200 disabled:opacity-50"><FiTrash2 size={14} /> Excluir</button>}
+                          {r.active ? (
+                            <button onClick={() => toggle(r)} disabled={busy} className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium disabled:opacity-50 bg-amber-100 hover:bg-amber-200 text-amber-900 dark:bg-amber-900/40 dark:hover:bg-amber-900/60 dark:text-amber-100"><FiPower size={14} /> Desativar</button>
+                          ) : (
+                            <button onClick={() => toggle(r)} disabled={busy} className="flex items-center gap-1.5 px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50 bg-green-600 hover:bg-green-700 text-white shadow-sm"><FiPower size={14} /> Ativar</button>
+                          )}
                         </div>
                       </>
                     )}
