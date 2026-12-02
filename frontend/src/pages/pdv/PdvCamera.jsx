@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { FiX, FiCheckCircle, FiZap, FiCameraOff } from 'react-icons/fi'
+import { FiX, FiCheckCircle, FiZap, FiCameraOff, FiMinus, FiPlus } from 'react-icons/fi'
 
 // ---------------------------------------------------------------------------
 // Leitura pela câmera (webcam no PC, câmera traseira no celular/tablet).
@@ -130,6 +130,8 @@ export function CameraOverlay({ onClose, onDetect }) {
   const [seen, setSeen] = useState(false) // código visto, mas ainda ilegível
   const [info, setInfo] = useState('') // resolução da câmera
   const [mirror, setMirror] = useState(false)
+  // Foco da câmera: null = ainda não sabe; { manual: bool (aceita distância), auto: bool, min, max, step, value, mode }
+  const [focus, setFocus] = useState(null)
   const frameRef = useRef(null)
 
   useEffect(() => {
@@ -230,9 +232,22 @@ export function CameraOverlay({ onClose, onDetect }) {
         trackRef.current = track
         const caps = track?.getCapabilities?.() || {}
         // Foco automático contínuo quando a câmera permite (webcams com autofoco e celulares)
-        if (caps.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {})
+        const hasAuto = !!caps.focusMode?.includes('continuous')
+        if (hasAuto) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {})
         if (caps.torch) setTorch(false)
         const settings = track?.getSettings?.() || {}
+        // Ajuste manual do foco (distância): Chrome/Android e várias webcams com foco motorizado
+        const fd = caps.focusDistance
+        const hasManual = !!(fd && Number.isFinite(fd.min) && Number.isFinite(fd.max) && fd.max > fd.min && (!caps.focusMode || caps.focusMode.includes('manual')))
+        setFocus({
+          auto: hasAuto,
+          manual: hasManual,
+          min: hasManual ? fd.min : 0,
+          max: hasManual ? fd.max : 0,
+          step: hasManual ? Math.max(fd.step || 0, (fd.max - fd.min) / 12) : 0,
+          value: hasManual ? (Number.isFinite(settings.focusDistance) ? settings.focusDistance : (fd.min + fd.max) / 2) : null,
+          mode: hasAuto ? 'auto' : 'manual',
+        })
         setInfo(settings.width ? `${settings.width}×${settings.height}` : '')
         // Webcam (virada para a pessoa) aparece espelhada, como num espelho, para facilitar a mira.
         // A leitura usa a imagem original, sem espelhar.
@@ -273,6 +288,23 @@ export function CameraOverlay({ onClose, onDetect }) {
   function changeCamera(id) {
     saveCamera(id)
     setDeviceId(id)
+  }
+
+  // Foco: "Auto" volta ao automático; − aproxima (código perto da câmera); + afasta
+  async function focusAuto() {
+    if (!focus?.auto) return
+    try {
+      await trackRef.current?.applyConstraints({ advanced: [{ focusMode: 'continuous' }] })
+      setFocus((f) => ({ ...f, mode: 'auto' }))
+    } catch { /* câmera recusou: mantém como está */ }
+  }
+  async function focusStep(dir) {
+    if (!focus?.manual) return
+    const next = Math.min(focus.max, Math.max(focus.min, (focus.value ?? focus.min) + dir * focus.step))
+    try {
+      await trackRef.current?.applyConstraints({ advanced: [{ focusMode: 'manual', focusDistance: next }] })
+      setFocus((f) => ({ ...f, value: next, mode: 'manual' }))
+    } catch { /* câmera recusou: mantém como está */ }
   }
 
   async function toggleTorch() {
@@ -329,7 +361,7 @@ export function CameraOverlay({ onClose, onDetect }) {
         )}
       </div>
 
-      <div className="mt-2 flex items-center justify-end gap-2">
+      <div className="mt-2 flex flex-wrap items-stretch justify-end gap-2">
         {devices.length > 1 && !detected && (
           <select
             value={deviceId}
@@ -342,6 +374,42 @@ export function CameraOverlay({ onClose, onDetect }) {
               <option key={d.deviceId} value={d.deviceId}>{d.label || `Câmera ${i + 1}`}</option>
             ))}
           </select>
+        )}
+        {focus && !detected && (
+          <div
+            role="group"
+            aria-label="Foco da câmera"
+            title={focus.manual || focus.auto ? undefined : 'Esta câmera não permite ajustar o foco'}
+            className="flex items-stretch rounded-lg shadow-lg overflow-hidden border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-sm"
+          >
+            <button
+              onClick={focusAuto}
+              disabled={!focus.auto}
+              aria-pressed={focus.mode === 'auto'}
+              title="Foco automático"
+              className={`px-3 py-2 font-semibold disabled:opacity-40 ${focus.mode === 'auto' && focus.auto ? 'bg-green-600 text-white' : ''}`}
+            >
+              Auto
+            </button>
+            <button
+              onClick={() => focusStep(-1)}
+              disabled={!focus.manual || focus.value <= focus.min}
+              aria-label="Focar mais perto"
+              title="Focar mais perto"
+              className="px-3 border-l border-gray-300 dark:border-gray-600 disabled:opacity-40"
+            >
+              <FiMinus />
+            </button>
+            <button
+              onClick={() => focusStep(1)}
+              disabled={!focus.manual || focus.value >= focus.max}
+              aria-label="Focar mais longe"
+              title="Focar mais longe"
+              className="px-3 border-l border-gray-300 dark:border-gray-600 disabled:opacity-40"
+            >
+              <FiPlus />
+            </button>
+          </div>
         )}
         {torch !== null && !detected && (
           <button onClick={toggleTorch} aria-label="Lanterna" className={`p-2.5 rounded-lg shadow-lg ${torch ? 'bg-yellow-400 text-gray-900' : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border border-gray-300 dark:border-gray-600'}`}>
