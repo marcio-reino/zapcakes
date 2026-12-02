@@ -256,12 +256,13 @@ export default function Pdv() {
     })
   }, [])
 
+  // Produto escolhido na lista da busca (toque ou ↑↓ + Enter): por quilo pede o peso; por unidade abre a quantidade
   const pickProduct = useCallback((product) => {
     setQuery('')
     setNotFound('')
     if (product.soldBy === 'KG') setModal({ type: 'weight', product })
-    else { addItem(product); focusScan() }
-  }, [addItem, focusScan])
+    else setModal({ type: 'qty', product })
+  }, [])
 
   // Leitura do campo: código de barras, etiqueta da balança, "3*código" ou nome
   const handleCode = useCallback((raw) => {
