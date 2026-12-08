@@ -127,6 +127,14 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
 
   const entry = useDigitEntry(Math.round(remaining * 100), { onEnter: () => handleEnter() })
 
+  // Valor digitado e ainda não lançado: se cobre o que falta, já libera o "Finalizar venda"
+  // (ao finalizar, ele é lançado sozinho). Só dinheiro passa do valor e gera troco.
+  const typed = round2(entry.value / 100)
+  const pendingAmount = remaining > 0 && typed > 0 ? (method === 'CASH' ? typed : Math.min(typed, remaining)) : 0
+  const pendingCovers = pendingAmount > 0 && pendingAmount >= remaining
+  const previewChange = pendingCovers ? round2(paid + pendingAmount - due) : change
+  const canFinish = !saving && ((remaining <= 0 && payments.length > 0) || pendingCovers)
+
   function selectMethod(id) {
     setMethod(id)
     entry.reset(Math.round(remaining * 100))
@@ -151,13 +159,21 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
   }
 
   async function finish() {
-    if (saving || remaining > 0 || payments.length === 0) return
+    if (!canFinish) return
     const docDigits = customerDocument.replace(/\D/g, '')
     if (docDigits && docDigits.length !== 11 && docDigits.length !== 14) return
+    // Lança o valor digitado que ainda não foi lançado
+    let list = payments
+    if (remaining > 0 && pendingCovers) {
+      list = [...payments, { id: Date.now(), method, amount: pendingAmount }]
+      setPayments(list)
+      entry.reset(0)
+    }
+    const finalChange = round2(Math.max(0, list.reduce((sum, p) => sum + p.amount, 0) - due))
     setSaving(true)
     try {
-      const result = await onSubmit({ payments: payments.map(({ method: m, amount }) => ({ method: m, amount })), discount, customerDocument: docDigits })
-      setDone({ change, number: result?.number, offline: !!result?.offline, order: result?.order || null, pendingOrder: !!result?.pendingOrder })
+      const result = await onSubmit({ payments: list.map(({ method: m, amount }) => ({ method: m, amount })), discount, customerDocument: docDigits })
+      setDone({ change: finalChange, number: result?.number, offline: !!result?.offline, order: result?.order || null, pendingOrder: !!result?.pendingOrder })
     } catch {
       // o erro já foi mostrado por quem gravou; a venda continua na tela para tentar de novo
     } finally {
@@ -168,7 +184,7 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
   function handleEnter() {
     if (saving) return
     if (done) return onFinish(done)
-    if (remaining <= 0 && payments.length) finish()
+    if (canFinish) finish()
     else addPayment()
   }
 
@@ -222,7 +238,7 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
       footer={
         <button
           onClick={finish}
-          disabled={saving || remaining > 0 || payments.length === 0}
+          disabled={!canFinish}
           className="w-full py-3.5 rounded-xl bg-green-600 hover:bg-green-700 disabled:bg-gray-300 disabled:text-gray-500 dark:disabled:bg-gray-700 text-white text-lg font-semibold"
         >
           {saving ? 'Gravando a venda…' : 'Finalizar venda'}
@@ -291,10 +307,10 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
             </div>
           )}
 
-          {change > 0 ? (
+          {previewChange > 0 ? (
             <div className="rounded-2xl bg-green-50 dark:bg-green-900/30 p-4 flex items-center justify-between">
               <span className="text-green-800 dark:text-green-300 font-medium">Troco</span>
-              <span className="text-3xl font-bold text-green-700 dark:text-green-400">{brl(change)}</span>
+              <span className="text-3xl font-bold text-green-700 dark:text-green-400">{brl(previewChange)}</span>
             </div>
           ) : (
             <div className={`rounded-2xl p-4 flex items-center justify-between ${remaining > 0 ? 'bg-amber-50 dark:bg-amber-900/30' : 'bg-green-50 dark:bg-green-900/30'}`}>
