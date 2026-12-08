@@ -114,10 +114,9 @@ const VARIANTS = [
 // Códigos curtos (EAN-8/UPC-E) erram mais com webcam: pedem uma confirmação a mais
 const confirmationsFor = (code) => (code.length >= 12 ? 2 : 3)
 
-// Leitor por imagem: o código de barras tem 2 tentativas (cada uma ~1,5 s); sem leitura, a câmera passa
-// a comparar a imagem com as fotos cadastradas. O código continua sendo procurado ao mesmo tempo.
-const BARCODE_TRY_MS = 1500
-const BARCODE_TRIES = 2
+// Leitor por imagem: a câmera intercala a cada 1 segundo — 1 s lendo código de barras, 1 s lendo pela imagem.
+// Só o modo que aparece na tela é processado. Sem fotos cadastradas (ou sem o modelo), fica só no código.
+const SWITCH_MS = 1000
 
 // vision (opcional): { load: () => Promise<índice>, onPick: (produto) => void }
 export function CameraOverlay({ onClose, onDetect, vision = null }) {
@@ -143,7 +142,7 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
   const visionRef = useRef(vision)
   visionRef.current = vision
   const [phase, setPhase] = useState('barcode') // barcode | vision
-  const [barcodeTry, setBarcodeTry] = useState(1)
+  const modeRef = useRef('barcode') // o que está sendo processado agora
   const [visionState, setVisionState] = useState('loading') // loading | ready | empty | error
   const [matches, setMatches] = useState([])
 
@@ -195,6 +194,12 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
 
     async function scanLoop(readBarcodes) {
       if (cancelled || doneRef.current) return
+      // Segundo da leitura por imagem: o código espera a vez
+      if (modeRef.current !== 'barcode') {
+        setSeen(false)
+        timer = setTimeout(() => scanLoop(readBarcodes), 40)
+        return
+      }
       const video = videoRef.current
       if (video && video.readyState >= 2 && video.videoWidth) {
         const { sx, sy, w, h } = cropRect(video)
@@ -314,51 +319,60 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
     let cancelled = false
     let timer
     let index = null
-    const started = Date.now()
+    let windowStart = Date.now()
+    modeRef.current = 'barcode'
     setPhase('barcode')
-    setBarcodeTry(1)
-    setMatches([])
+    setMatches(null)
     setVisionState('loading')
-    // Carrega o modelo e as fotos enquanto o código é tentado
-    const ready = Promise.all([loadEmbedder(), visionRef.current.load()])
-    ready.catch(() => {})
+
+    function setMode(mode) {
+      modeRef.current = mode
+      setPhase(mode)
+      windowStart = Date.now()
+    }
+
+    // Uma leitura por imagem no começo de cada segundo de imagem
+    async function readImage() {
+      const video = videoRef.current
+      if (!video?.videoWidth) return
+      try {
+        const vector = await embed(squareCrop(video, 256))
+        if (cancelled || doneRef.current) return
+        const found = rankMatches(vector, index).filter((m) => m.score >= VISION.MIN_SCORE)
+        setMatches(found)
+        // Mais de 70% de semelhança: já escolhe e abre a quantidade
+        const pick = confidentPick(found)
+        if (pick) acceptProduct(pick)
+      } catch { /* quadro ruim: tenta no próximo segundo */ }
+    }
 
     async function tick() {
       if (cancelled || doneRef.current) return
-      const elapsed = Date.now() - started
-      if (elapsed < BARCODE_TRY_MS * BARCODE_TRIES) {
-        setBarcodeTry(Math.min(BARCODE_TRIES, Math.floor(elapsed / BARCODE_TRY_MS) + 1))
-        timer = setTimeout(tick, 200)
-        return
-      }
-      setPhase('vision')
-      if (!index) {
-        try {
-          index = (await ready)[1]
-        } catch {
-          if (!cancelled) setVisionState('error')
-          return
-        }
-        if (cancelled) return
-        if (!index.length) { setVisionState('empty'); return }
-        setVisionState('ready')
-      }
-      const video = videoRef.current
-      if (video?.videoWidth) {
-        try {
-          const vector = await embed(squareCrop(video, 256))
+      if (Date.now() - windowStart >= SWITCH_MS) {
+        if (modeRef.current === 'barcode') {
+          setMode('vision')
+          await readImage()
           if (cancelled || doneRef.current) return
-          const found = rankMatches(vector, index).filter((m) => m.score >= VISION.MIN_SCORE)
-          setMatches(found)
-          // Mais de 70% de semelhança: já escolhe e abre a quantidade
-          const pick = confidentPick(found)
-          if (pick) return acceptProduct(pick)
-        } catch { /* quadro ruim: tenta o próximo */ }
+        } else {
+          setMode('barcode')
+        }
       }
-      timer = setTimeout(tick, 500)
+      timer = setTimeout(tick, 50)
     }
-    tick()
-    return () => { cancelled = true; clearTimeout(timer) }
+
+    // Enquanto o modelo e as fotos carregam, só o código é lido; depois começa a intercalar
+    Promise.all([loadEmbedder(), visionRef.current.load()])
+      .then(([, idx]) => {
+        if (cancelled) return
+        if (!idx.length) { setVisionState('empty'); return }
+        index = idx
+        setVisionState('ready')
+        windowStart = Date.now()
+        tick()
+      })
+      .catch(() => { if (!cancelled) setVisionState('error') })
+
+    return () => { cancelled = true; clearTimeout(timer); modeRef.current = 'barcode' }
   }, [hasVision, status, deviceId, retry])
 
   function changeCamera(id) {
@@ -402,8 +416,7 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
           <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 px-3 pb-2 text-[11px] text-white/80 pointer-events-none">
             <span className={`px-2 py-0.5 rounded-full ${seen ? 'bg-amber-500 text-white font-semibold' : 'bg-black/40'}`}>
               {seen ? 'Código à vista: segure parado e ajuste a distância'
-                : hasVision && phase === 'vision' ? 'Reconhecendo pela imagem… (o código continua valendo)'
-                  : hasVision ? `Procurando código… tentativa ${barcodeTry} de ${BARCODE_TRIES}` : 'Procurando código…'}
+                : hasVision && phase === 'vision' ? 'Lendo pela imagem…' : hasVision && visionState === 'ready' ? 'Lendo código de barras…' : 'Procurando código…'}
             </span>
             {info && <span className="px-1.5 py-0.5 rounded bg-black/40">{info}</span>}
           </div>
@@ -443,15 +456,21 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
         )}
       </div>
 
-      {hasVision && phase === 'vision' && status === 'scanning' && !detected && (
+      {hasVision && status === 'scanning' && !detected && (
         <div className="mt-2 w-72 md:w-[28rem] rounded-xl bg-white dark:bg-gray-800 shadow-2xl ring-1 ring-black/10 p-2.5" aria-live="polite">
           <p className="flex items-center gap-1.5 px-1 text-xs font-semibold text-gray-500 dark:text-gray-400">
             <FiImage /> Reconhecimento por imagem
+            {visionState === 'ready' && (
+              <span className={`ml-auto px-2 py-0.5 rounded-full text-[11px] ${phase === 'vision' ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-300'}`}>
+                {phase === 'vision' ? 'lendo agora' : 'próximo segundo'}
+              </span>
+            )}
           </p>
-          {visionState === 'loading' && <p className="px-1 py-2 text-sm text-gray-600 dark:text-gray-300">Preparando o reconhecimento…</p>}
+          {visionState === 'loading' && <p className="px-1 py-2 text-sm text-gray-600 dark:text-gray-300">Preparando o reconhecimento… enquanto isso, só o código de barras.</p>}
           {visionState === 'error' && <p className="px-1 py-2 text-sm text-red-600 dark:text-red-400">Não foi possível carregar o reconhecimento. Na primeira vez ele precisa de internet.</p>}
           {visionState === 'empty' && <p className="px-1 py-2 text-sm text-gray-600 dark:text-gray-300">Nenhum produto tem fotos de reconhecimento. Cadastre em Produtos → editar produto → Fotos para reconhecimento.</p>}
-          {visionState === 'ready' && (matches.length === 0 ? (
+          {visionState === 'ready' && matches === null && <p className="px-1 py-2 text-sm text-gray-600 dark:text-gray-300">A primeira leitura por imagem vem no próximo segundo.</p>}
+          {visionState === 'ready' && matches !== null && (matches.length === 0 ? (
             <p className="px-1 py-2 text-sm text-gray-600 dark:text-gray-300">Não reconheci. Coloque o produto dentro do quadrado tracejado.</p>
           ) : (
             <div className="mt-1.5 grid gap-1.5">
