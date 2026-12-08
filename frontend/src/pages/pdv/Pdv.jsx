@@ -202,7 +202,9 @@ export default function Pdv() {
     setFinanceOpen(open)
   }
   useEffect(() => { if (!menuOpen) { setFinanceOpen(false); setFinancePos(null) } }, [menuOpen])
-  const [modal, setModal] = useState(null) // { type: 'payment' | 'weight' | 'cash' | 'camera' | 'product', ... }
+  const [modal, setModal] = useState(null) // { type: 'payment' | 'weight' | 'cash' | 'product', ... }
+  // Câmera fica aberta lendo até ser fechada; enquanto uma janela (quantidade, peso...) está aberta, ela pausa e some
+  const [cameraOpen, setCameraOpen] = useState(false)
   const [notFound, setNotFound] = useState('') // código bipado que não está cadastrado
   const [orderMode, setOrderMode] = useState(false) // "Pedido para a confeitaria" nesta venda
   // Teclado virtual (opção deste aparelho, em Configurações): substitui o teclado do tablet no campo de busca
@@ -282,7 +284,7 @@ export default function Pdv() {
       const { data } = await api.get('/pdv/vision/index')
       return buildIndex(data, productsRef.current)
     },
-    onPick: (product) => { setModal(null); pickProduct(product) },
+    onPick: (product) => pickProduct(product),
   }), [pickProduct])
 
   // Leitura do campo: código de barras, etiqueta da balança, "3*código" ou nome
@@ -470,7 +472,7 @@ export default function Pdv() {
       // F4: com um código não encontrado na tela, cadastra ele; senão abre o cadastro de produtos
       else if (e.key === 'F4') { e.preventDefault(); setModal(notFound ? { type: 'product', barcode: notFound, fromNotFound: true } : { type: 'products' }) }
       else if (e.key === 'F6') { e.preventDefault(); setModal({ type: 'invoice' }) }
-      else if (e.key === 'F7') { e.preventDefault(); setModal({ type: 'camera' }) }
+      else if (e.key === 'F7') { e.preventDefault(); setCameraOpen(true) }
       else if (e.key === 'F8') { e.preventDefault(); setModal({ type: 'cash', initialType: 'SANGRIA' }) }
       else if (e.key === 'F9') { e.preventDefault(); if (lastItem) removeItem(lastItem.key) }
       else if (e.key === 'F10') { e.preventDefault(); openPayment() }
@@ -692,7 +694,7 @@ export default function Pdv() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setModal({ type: 'camera' })}
+                  onClick={() => setCameraOpen(true)}
                   className="shrink-0 flex items-center justify-center px-4 md:px-5 rounded-xl bg-gray-900 dark:bg-gray-700 text-white hover:bg-black"
                   title="Ler pela câmera (F7)"
                   aria-label="Ler pela câmera"
@@ -981,16 +983,16 @@ export default function Pdv() {
       {modal?.type === 'payables' && (
         <PayablesPanel onClose={closeModal} onChanged={reloadPayables} />
       )}
-      {modal?.type === 'camera' && (
+      {cameraOpen && (
         <CameraOverlay
+          continuous
+          paused={!!modal}
           vision={cameraVision}
-          onClose={closeModal}
+          onClose={() => { setCameraOpen(false); focusScan() }}
           onDetect={(code) => {
-            // Pesquisa o produto na hora, como o leitor USB. Se não achar, o código fica no campo para conferir.
+            // Lança como o leitor USB e continua lendo; se não achar, o código fica no campo para conferir
             setQuery(code)
-            closeModal()
             handleCode(code)
-            setTimeout(() => scanRef.current?.select(), 0)
           }}
         />
       )}

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
-import { FiX, FiCheckCircle, FiZap, FiCameraOff, FiMinus, FiPlus, FiImage } from 'react-icons/fi'
-import { loadEmbedder, embed, squareCrop, rankMatches, confidentPick, VISION } from './pdvVision.js'
+import { FiX, FiCheckCircle, FiZap, FiCameraOff, FiMinus, FiPlus } from 'react-icons/fi'
+import { loadEmbedder, embed, squareCrop, rankMatches, confidentPick } from './pdvVision.js'
 
 // ---------------------------------------------------------------------------
 // Leitura pela câmera (webcam no PC, câmera traseira no celular/tablet).
@@ -114,12 +114,16 @@ const VARIANTS = [
 // Códigos curtos (EAN-8/UPC-E) erram mais com webcam: pedem uma confirmação a mais
 const confirmationsFor = (code) => (code.length >= 12 ? 2 : 3)
 
-// Leitor por imagem: a câmera intercala a cada 1 segundo — 1 s lendo código de barras, 1 s lendo pela imagem.
-// Só o modo que aparece na tela é processado. Sem fotos cadastradas (ou sem o modelo), fica só no código.
+// Leitor por imagem: por dentro, a câmera intercala a cada 1 segundo — 1 s lendo código de barras, 1 s pela imagem.
+// Na tela é tudo igual à leitura do código. Sem fotos cadastradas (ou sem o modelo), fica só no código.
 const SWITCH_MS = 1000
+// Leitura contínua: o mesmo item não é lançado de novo logo em seguida (ainda está na frente da câmera)
+const SAME_ITEM_MS = 2500
+const RESUME_PAUSE_MS = 1500 // ao voltar da janela de quantidade, espera um pouco antes de ler de novo
 
 // vision (opcional): { load: () => Promise<índice>, onPick: (produto) => void }
-export function CameraOverlay({ onClose, onDetect, vision = null }) {
+// continuous: continua lendo depois de cada lançamento, até fechar. paused: some e para de ler (janela aberta por cima)
+export function CameraOverlay({ onClose, onDetect, vision = null, continuous = false, paused = false }) {
   const videoRef = useRef(null)
   const trackRef = useRef(null)
   const doneRef = useRef(false)
@@ -141,16 +145,53 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
   const frameRef = useRef(null)
   const visionRef = useRef(vision)
   visionRef.current = vision
-  const [phase, setPhase] = useState('barcode') // barcode | vision
-  const modeRef = useRef('barcode') // o que está sendo processado agora
-  const [visionState, setVisionState] = useState('loading') // loading | ready | empty | error
-  const [matches, setMatches] = useState([])
+  const modeRef = useRef('barcode') // o que está sendo processado agora (código ou imagem)
+  const pausedRef = useRef(paused)
+  pausedRef.current = paused
+  const continuousRef = useRef(continuous)
+  continuousRef.current = continuous
+  const recentRef = useRef({ key: '', until: 0, any: 0 }) // último lançado e até quando ignorar
+  const flashRef = useRef(null)
 
   useEffect(() => {
-    function onKey(e) { if (e.key === 'Escape') onClose() }
+    // Esc com uma janela aberta por cima fecha só a janela
+    function onKey(e) { if (e.key === 'Escape' && !pausedRef.current) onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
+
+  // Voltou da janela de quantidade/peso: retoma a leitura depois de um instante
+  useEffect(() => {
+    if (paused) return
+    recentRef.current.any = Math.max(recentRef.current.any, Date.now() + RESUME_PAUSE_MS)
+    recentRef.current.until = Math.max(recentRef.current.until, Date.now() + SAME_ITEM_MS)
+    videoRef.current?.play?.().catch(() => {})
+  }, [paused])
+
+  useEffect(() => () => clearTimeout(flashRef.current), [])
+
+  // Lança o que foi lido (código ou produto reconhecido pela imagem).
+  // Contínuo: mostra o aviso rapidinho e segue lendo. Senão: fecha a câmera.
+  function launch(key, label, fire) {
+    if (doneRef.current || pausedRef.current) return
+    const now = Date.now()
+    const recent = recentRef.current
+    if (now < recent.any || (recent.key === key && now < recent.until)) return
+    beep()
+    setDetected(label)
+    if (!continuousRef.current) {
+      doneRef.current = true
+      trackRef.current?.stop()
+      setTimeout(fire, 450)
+      return
+    }
+    recentRef.current = { key, until: now + SAME_ITEM_MS, any: now + 800 }
+    clearTimeout(flashRef.current)
+    flashRef.current = setTimeout(() => setDetected(''), 700)
+    fire()
+  }
+  const launchRef = useRef(launch)
+  launchRef.current = launch
 
   useEffect(() => {
     let cancelled = false
@@ -167,11 +208,7 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
 
     function accept(code) {
-      doneRef.current = true
-      beep()
-      setDetected(code)
-      stream?.getTracks().forEach((t) => t.stop())
-      timer = setTimeout(() => onDetectRef.current(code), 450)
+      launchRef.current(`c:${code}`, code, () => onDetectRef.current(code))
     }
 
     let attempt = 0
@@ -194,8 +231,8 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
 
     async function scanLoop(readBarcodes) {
       if (cancelled || doneRef.current) return
-      // Segundo da leitura por imagem: o código espera a vez
-      if (modeRef.current !== 'barcode') {
+      // Janela aberta por cima, ou segundo da leitura por imagem: o código espera a vez
+      if (pausedRef.current || modeRef.current !== 'barcode') {
         setSeen(false)
         timer = setTimeout(() => scanLoop(readBarcodes), 40)
         return
@@ -218,7 +255,10 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
           if (found) {
             const code = found.text.trim()
             hit = code === hit.code && now - hit.at < 1500 ? { code, count: hit.count + 1, at: now } : { code, count: 1, at: now }
-            if (hit.count >= confirmationsFor(code)) return accept(code)
+            if (hit.count >= confirmationsFor(code)) {
+              hit = { code: '', count: 0, at: 0 }
+              accept(code)
+            }
           }
           // Código visto mas ainda ilegível: avisa para ajustar a distância
           if (results.length) lastSeen = now
@@ -303,15 +343,13 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
     }
   }, [deviceId, retry])
 
-  // Produto reconhecido (sozinho ou tocado na sugestão)
+  // Produto reconhecido pela imagem: mesma chave do código de barras dele (não lança duas vezes o mesmo item)
   function acceptProduct(product) {
-    if (doneRef.current) return
-    doneRef.current = true
-    beep()
-    setDetected(product.name)
-    trackRef.current?.stop()
-    setTimeout(() => visionRef.current?.onPick(product), 450)
+    const key = product.barcode ? `c:${product.barcode}` : `p:${product.id}`
+    launch(key, product.name, () => visionRef.current?.onPick(product))
   }
+  const acceptProductRef = useRef(acceptProduct)
+  acceptProductRef.current = acceptProduct
 
   const hasVision = !!vision
   useEffect(() => {
@@ -321,40 +359,30 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
     let index = null
     let windowStart = Date.now()
     modeRef.current = 'barcode'
-    setPhase('barcode')
-    setMatches(null)
-    setVisionState('loading')
-
-    function setMode(mode) {
-      modeRef.current = mode
-      setPhase(mode)
-      windowStart = Date.now()
-    }
 
     // Uma leitura por imagem no começo de cada segundo de imagem
     async function readImage() {
       const video = videoRef.current
-      if (!video?.videoWidth) return
+      if (!video?.videoWidth || pausedRef.current) return
       try {
         const vector = await embed(squareCrop(video, 256))
-        if (cancelled || doneRef.current) return
-        const found = rankMatches(vector, index).filter((m) => m.score >= VISION.MIN_SCORE)
-        setMatches(found)
-        // Mais de 70% de semelhança: já escolhe e abre a quantidade
-        const pick = confidentPick(found)
-        if (pick) acceptProduct(pick)
+        if (cancelled || doneRef.current || pausedRef.current) return
+        // Mais de 70% de semelhança: lança e abre a quantidade
+        const pick = confidentPick(rankMatches(vector, index))
+        if (pick) acceptProductRef.current(pick)
       } catch { /* quadro ruim: tenta no próximo segundo */ }
     }
 
     async function tick() {
       if (cancelled || doneRef.current) return
       if (Date.now() - windowStart >= SWITCH_MS) {
+        windowStart = Date.now()
         if (modeRef.current === 'barcode') {
-          setMode('vision')
+          modeRef.current = 'vision'
           await readImage()
           if (cancelled || doneRef.current) return
         } else {
-          setMode('barcode')
+          modeRef.current = 'barcode'
         }
       }
       timer = setTimeout(tick, 50)
@@ -363,14 +391,12 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
     // Enquanto o modelo e as fotos carregam, só o código é lido; depois começa a intercalar
     Promise.all([loadEmbedder(), visionRef.current.load()])
       .then(([, idx]) => {
-        if (cancelled) return
-        if (!idx.length) { setVisionState('empty'); return }
+        if (cancelled || !idx.length) return
         index = idx
-        setVisionState('ready')
         windowStart = Date.now()
         tick()
       })
-      .catch(() => { if (!cancelled) setVisionState('error') })
+      .catch(() => { /* sem o reconhecimento: segue só com o código */ })
 
     return () => { cancelled = true; clearTimeout(timer); modeRef.current = 'barcode' }
   }, [hasVision, status, deviceId, retry])
@@ -408,22 +434,17 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
 
   // Só o quadro de leitura flutuando sobre o PDV (sem tela cheia)
   return (
-    <div role="dialog" aria-label="Ler código de barras" className="fixed z-[60] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 animate-fadeIn">
+    <div role="dialog" aria-label="Ler código de barras" aria-hidden={paused || undefined} className={`fixed z-[60] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 animate-fadeIn ${paused ? 'invisible pointer-events-none' : ''}`}>
       <div ref={frameRef} className="relative w-72 h-44 md:w-[28rem] md:h-56 rounded-xl overflow-hidden bg-gray-900 shadow-2xl ring-1 ring-black/20">
         <video ref={videoRef} muted playsInline className={`absolute inset-0 w-full h-full object-cover ${mirror ? '-scale-x-100' : ''} ${showVideo ? '' : 'opacity-0'}`} />
 
         {status === 'scanning' && !detected && (
           <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 px-3 pb-2 text-[11px] text-white/80 pointer-events-none">
             <span className={`px-2 py-0.5 rounded-full ${seen ? 'bg-amber-500 text-white font-semibold' : 'bg-black/40'}`}>
-              {seen ? 'Código à vista: segure parado e ajuste a distância'
-                : hasVision && phase === 'vision' ? 'Lendo pela imagem…' : hasVision && visionState === 'ready' ? 'Lendo código de barras…' : 'Procurando código…'}
+              {seen ? 'Código à vista: segure parado e ajuste a distância' : 'Procurando código…'}
             </span>
             {info && <span className="px-1.5 py-0.5 rounded bg-black/40">{info}</span>}
           </div>
-        )}
-
-        {hasVision && phase === 'vision' && status === 'scanning' && !detected && (
-          <span className="absolute inset-y-2 left-1/2 -translate-x-1/2 aspect-square rounded-lg border-2 border-dashed border-white/80 pointer-events-none" />
         )}
 
         <span className={`${corner} top-0 left-0 border-t-4 border-l-4 rounded-tl-xl`} />
@@ -431,7 +452,7 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
         <span className={`${corner} bottom-0 left-0 border-b-4 border-l-4 rounded-bl-xl`} />
         <span className={`${corner} bottom-0 right-0 border-b-4 border-r-4 rounded-br-xl`} />
 
-        {status === 'scanning' && !detected && !(hasVision && phase === 'vision') && (
+        {status === 'scanning' && !detected && (
           <span className="pdv-scan-line absolute left-3 right-3 h-0.5 bg-red-500 shadow-[0_0_12px_2px_rgba(239,68,68,0.7)]" />
         )}
 
@@ -455,39 +476,6 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
           </div>
         )}
       </div>
-
-      {hasVision && status === 'scanning' && !detected && (
-        <div className="mt-2 w-72 md:w-[28rem] rounded-xl bg-white dark:bg-gray-800 shadow-2xl ring-1 ring-black/10 p-2.5" aria-live="polite">
-          <p className="flex items-center gap-1.5 px-1 text-xs font-semibold text-gray-500 dark:text-gray-400">
-            <FiImage /> Reconhecimento por imagem
-            {visionState === 'ready' && (
-              <span className={`ml-auto px-2 py-0.5 rounded-full text-[11px] ${phase === 'vision' ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-300'}`}>
-                {phase === 'vision' ? 'lendo agora' : 'próximo segundo'}
-              </span>
-            )}
-          </p>
-          {visionState === 'loading' && <p className="px-1 py-2 text-sm text-gray-600 dark:text-gray-300">Preparando o reconhecimento… enquanto isso, só o código de barras.</p>}
-          {visionState === 'error' && <p className="px-1 py-2 text-sm text-red-600 dark:text-red-400">Não foi possível carregar o reconhecimento. Na primeira vez ele precisa de internet.</p>}
-          {visionState === 'empty' && <p className="px-1 py-2 text-sm text-gray-600 dark:text-gray-300">Nenhum produto tem fotos de reconhecimento. Cadastre em Produtos → editar produto → Fotos para reconhecimento.</p>}
-          {visionState === 'ready' && matches === null && <p className="px-1 py-2 text-sm text-gray-600 dark:text-gray-300">A primeira leitura por imagem vem no próximo segundo.</p>}
-          {visionState === 'ready' && matches !== null && (matches.length === 0 ? (
-            <p className="px-1 py-2 text-sm text-gray-600 dark:text-gray-300">Não reconheci. Coloque o produto dentro do quadrado tracejado.</p>
-          ) : (
-            <div className="mt-1.5 grid gap-1.5">
-              {matches.map((m, i) => (
-                <button
-                  key={m.product.id}
-                  onClick={() => acceptProduct(m.product)}
-                  className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left font-medium ${i === 0 ? 'bg-green-600 hover:bg-green-700 text-white' : 'bg-gray-100 hover:bg-gray-200 text-gray-800 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100'}`}
-                >
-                  <span className="truncate">{m.product.name}</span>
-                  <span className={`shrink-0 text-sm tabular-nums ${i === 0 ? 'text-white/85' : 'text-gray-500 dark:text-gray-400'}`}>{Math.round(m.score * 100)}%</span>
-                </button>
-              ))}
-            </div>
-          ))}
-        </div>
-      )}
 
       <div className="mt-2 flex flex-wrap items-stretch justify-end gap-2">
         {devices.length > 1 && !detected && (
