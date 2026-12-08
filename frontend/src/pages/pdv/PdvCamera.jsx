@@ -314,7 +314,6 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
     let cancelled = false
     let timer
     let index = null
-    let lastPick = null
     const started = Date.now()
     setPhase('barcode')
     setBarcodeTry(1)
@@ -351,10 +350,9 @@ export function CameraOverlay({ onClose, onDetect, vision = null }) {
           if (cancelled || doneRef.current) return
           const found = rankMatches(vector, index).filter((m) => m.score >= VISION.MIN_SCORE)
           setMatches(found)
-          // Escolhe sozinho só se o mesmo produto vencer com folga em duas leituras seguidas
+          // Mais de 70% de semelhança: já escolhe e abre a quantidade
           const pick = confidentPick(found)
-          if (pick && lastPick === pick.id) return acceptProduct(pick)
-          lastPick = pick?.id ?? null
+          if (pick) return acceptProduct(pick)
         } catch { /* quadro ruim: tenta o próximo */ }
       }
       timer = setTimeout(tick, 500)

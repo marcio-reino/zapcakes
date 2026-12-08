@@ -9,8 +9,7 @@ const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/image_embedde
 // Limites de semelhança (0 a 1). Ajustáveis depois dos testes com os produtos reais.
 export const VISION = {
   MIN_SCORE: 0.55, // abaixo disso nem sugere
-  AUTO_SCORE: 0.86, // a partir disso, com folga para o 2º, escolhe sozinho
-  AUTO_MARGIN: 0.06,
+  AUTO_SCORE: 0.70, // acima disso (mais de 70%) escolhe sozinho e já abre a quantidade
   CROP: 512, // tamanho da foto guardada (quadrado do centro)
 }
 
@@ -84,10 +83,8 @@ export function rankMatches(vector, index, top = 3) {
     .slice(0, top)
 }
 
-// Decide se dá para escolher sozinho: nota alta e folga sobre o segundo
+// Escolhe sozinho o mais parecido quando passa de 70%
 export function confidentPick(matches) {
-  const [first, second] = matches
-  if (!first || first.score < VISION.AUTO_SCORE) return null
-  if (second && first.score - second.score < VISION.AUTO_MARGIN) return null
-  return first.product
+  const [first] = matches
+  return first && first.score > VISION.AUTO_SCORE ? first.product : null
 }
