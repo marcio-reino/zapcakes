@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs'
 import prisma from '../config/database.js'
+import { pdvLog } from './pdv-log.service.js'
 
 // Senha de acesso (a mesma do login) para confirmar operações sensíveis do PDV:
 // editar/desativar caixas e editar/desativar/excluir operadores.
@@ -42,6 +43,12 @@ const check = createAccessGuard({
 export async function requireAccessPassword(request, reply) {
   const result = await check(request.user.id, request.body?.password)
   if (result === 'ok') return true
+  if (result !== 'missing') {
+    await pdvLog(request, {
+      category: 'SEGURANCA', action: result === 'locked' ? 'SENHA_BLOQUEADA' : 'SENHA_INCORRETA',
+      description: `${result === 'locked' ? 'Confirmação bloqueada por 5 minutos (muitas senhas erradas)' : 'Senha de acesso incorreta'} ao tentar ${request.method === 'DELETE' ? 'excluir' : 'alterar'} ${request.url.includes('/operators') ? 'operador' : 'caixa'}`,
+    })
+  }
   reply.status(403).send({ error: MESSAGES[result], code: 'ACCESS_PASSWORD' })
   return false
 }

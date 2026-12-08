@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import prisma from '../config/database.js'
 import { buildSale, summarizeSession, parseCounted } from '../services/pdv-sale.service.js'
 import { parsePdvOrder, orderDataFromSale } from '../services/pdv-order.service.js'
+import { pdvLog, brl, paymentsText } from '../services/pdv-log.service.js'
 
 const round2 = (v) => Math.round(Number(v) * 100) / 100
 const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode })
@@ -105,6 +106,7 @@ export class PdvCashController {
       data: { userId, registerId: register.id, operatorId, operatorName, openingAmount },
       include: { register: true },
     })
+    await pdvLog(request, { category: 'CAIXA', action: 'ABERTURA', description: `Caixa aberto por ${operatorName} · troco inicial ${brl(openingAmount)}`, amount: openingAmount, session })
     return reply.status(201).send({ session: presentSession(session), ...(await sessionSummary(session)) })
   }
 
@@ -128,6 +130,7 @@ export class PdvCashController {
     }
     const reason = request.body?.reason ? String(request.body.reason).trim().slice(0, 255) : null
     const movement = await prisma.cashMovement.create({ data: { sessionId: session.id, type, amount, reason } })
+    await pdvLog(request, { category: 'CAIXA', action: type, description: `${type === 'SANGRIA' ? 'Sangria' : 'Suprimento'} de ${brl(amount)}${reason ? ` · ${reason}` : ''}`, amount, session })
     return reply.status(201).send({ id: movement.id, type, amount, reason, createdAt: movement.createdAt })
   }
 
@@ -151,6 +154,12 @@ export class PdvCashController {
     })
     if (!result.count) return reply.status(409).send({ error: 'Este caixa já foi fechado' })
     const closed = await loadSession(request.user.id, session.id)
+    const diff = round2(totalCounted - totalExpected)
+    await pdvLog(request, {
+      category: 'CAIXA', action: 'FECHAMENTO', session,
+      description: `Caixa fechado · esperado ${brl(totalExpected)} · contado ${brl(totalCounted)} · ${diff === 0 ? 'sem diferença' : `${diff > 0 ? 'sobra' : 'falta'} de ${brl(Math.abs(diff))}`}`,
+      amount: totalCounted,
+    })
     return { session: presentSession(closed), summary }
   }
 
@@ -172,8 +181,8 @@ export class PdvCashController {
     if (existing) return reply.status(200).send({ ...presentSale(existing), duplicate: true })
 
     const session = body.sessionId
-      ? await prisma.cashSession.findFirst({ where: { id: Number(body.sessionId), userId } })
-      : await prisma.cashSession.findFirst({ where: { userId, status: 'OPEN' }, orderBy: { openedAt: 'desc' } })
+      ? await prisma.cashSession.findFirst({ where: { id: Number(body.sessionId), userId }, include: { register: true } })
+      : await prisma.cashSession.findFirst({ where: { userId, status: 'OPEN' }, orderBy: { openedAt: 'desc' }, include: { register: true } })
     if (!session) return reply.status(409).send({ error: 'Abra o caixa antes de vender' })
     if (session.status !== 'OPEN') return reply.status(409).send({ error: 'O caixa desta venda já foi fechado' })
 
@@ -242,6 +251,15 @@ export class PdvCashController {
           }
           return row
         })
+        const itemsCount = sale.items.length
+        await pdvLog(request, {
+          category: 'VENDA', action: 'VENDA', amount: Number(created.total), at: soldAt,
+          session: { id: session.id, operatorName: session.operatorName, register: session.register },
+          description: `Venda nº ${created.number} · ${itemsCount} ${itemsCount === 1 ? 'item' : 'itens'} · ${brl(created.total)} · ${paymentsText(sale.payments)}`
+            + (Number(created.change) > 0 ? ` · troco ${brl(created.change)}` : '')
+            + (Number(created.discount) > 0 ? ` · desconto ${brl(created.discount)}` : '')
+            + (created.order ? ` · pedido #${String(created.order.orderNumber).padStart(5, '0')} para ${created.order.customerName}` : ''),
+        })
         return reply.status(201).send(presentSale(created))
       } catch (err) {
         if (err?.code === 'P2002') {
@@ -263,7 +281,7 @@ export class PdvCashController {
     try {
       const reason = String(request.body?.reason || '').trim().slice(0, 255)
       if (!reason) throw httpError(400, 'Informe o motivo do cancelamento')
-      const sale = await prisma.sale.findFirst({ where: { id: Number(request.params.id), userId }, include: { ...saleInclude, session: { select: { status: true } } } })
+      const sale = await prisma.sale.findFirst({ where: { id: Number(request.params.id), userId }, include: { ...saleInclude, session: { select: { id: true, status: true, operatorName: true, register: { select: { name: true } } } } } })
       if (!sale) throw httpError(404, 'Venda não encontrada')
       if (sale.status !== 'COMPLETED') throw httpError(409, 'Esta venda já foi cancelada')
       if (sale.session.status !== 'OPEN') throw httpError(409, 'Só dá para cancelar vendas do caixa aberto')
@@ -285,6 +303,10 @@ export class PdvCashController {
           }
         }
         return tx.sale.findUnique({ where: { id: sale.id }, include: saleInclude })
+      })
+      await pdvLog(request, {
+        category: 'VENDA', action: 'CANCELAMENTO', amount: Number(sale.total), session: sale.session,
+        description: `Venda nº ${sale.number} cancelada · ${brl(sale.total)} · motivo: ${reason}${sale.order ? ` · pedido #${String(sale.order.orderNumber).padStart(5, '0')} cancelado` : ''}`,
       })
       return presentSale(updated)
     } catch (err) {

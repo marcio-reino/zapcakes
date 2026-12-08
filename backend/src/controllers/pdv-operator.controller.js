@@ -1,5 +1,6 @@
 import prisma from '../config/database.js'
 import { requireAccessPassword } from '../services/access-password.service.js'
+import { pdvLog } from '../services/pdv-log.service.js'
 
 // Operadores do caixa: cadastro simples (nome e ativo). Quem abre o caixa escolhe um deles.
 // Excluir não apaga o histórico: o nome continua gravado nos caixas já abertos/fechados.
@@ -28,6 +29,7 @@ export class PdvOperatorController {
     if (!name) return reply.status(400).send({ error: 'Informe o nome do operador' })
     try {
       const op = await prisma.pdvOperator.create({ data: { userId: request.user.id, name } })
+      await pdvLog(request, { category: 'CADASTRO', action: 'OPERADOR_NOVO', description: `Operador cadastrado: ${name}` })
       return reply.status(201).send(present(op))
     } catch (err) {
       if (err.code === 'P2002') return reply.status(409).send({ error: DUPLICATE })
@@ -49,6 +51,11 @@ export class PdvOperatorController {
     if (request.body?.active !== undefined) data.active = !!request.body.active
     try {
       const saved = await prisma.pdvOperator.update({ where: { id }, data })
+      const what = [
+        data.name && data.name !== op.name && `renomeado de ${op.name} para ${data.name}`,
+        data.active !== undefined && data.active !== op.active && (data.active ? 'ativado' : 'desativado'),
+      ].filter(Boolean)
+      if (what.length) await pdvLog(request, { category: 'CADASTRO', action: 'OPERADOR_EDITADO', description: `Operador ${op.name} ${what.join(' e ')}` })
       return present(saved)
     } catch (err) {
       if (err.code === 'P2002') return reply.status(409).send({ error: DUPLICATE })
@@ -62,9 +69,10 @@ export class PdvOperatorController {
     const op = await prisma.pdvOperator.findFirst({ where: { id, userId } })
     if (!op) return reply.status(404).send({ error: 'Operador não encontrado' })
     if (!(await requireAccessPassword(request, reply))) return reply
-    const open =await prisma.cashSession.findFirst({ where: { userId, operatorId: id, status: 'OPEN' }, select: { id: true } })
+    const open = await prisma.cashSession.findFirst({ where: { userId, operatorId: id, status: 'OPEN' }, select: { id: true } })
     if (open) return reply.status(409).send({ error: 'Este operador está com o caixa aberto. Feche o caixa antes de excluir.' })
     await prisma.pdvOperator.delete({ where: { id } })
+    await pdvLog(request, { category: 'CADASTRO', action: 'OPERADOR_EXCLUIDO', description: `Operador excluído: ${op.name}` })
     return { ok: true }
   }
 }

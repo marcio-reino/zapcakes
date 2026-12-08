@@ -1,4 +1,5 @@
 import prisma from '../config/database.js'
+import { pdvLog, brl } from '../services/pdv-log.service.js'
 import {
   parseAccessKey, parseNfeXml, suggestSaleTax, stockFromItem, dateOnly,
 } from '../services/purchase-invoice.service.js'
@@ -144,6 +145,7 @@ export class PurchaseInvoiceController {
       const { xml, charged } = await downloader.downloadNfeXml(parsed.key)
       request.log.info({ userId, key: parsed.key, charged }, 'NF-e baixada pela chave')
       const nota = await interpretXml(userId, xml, parsed.key)
+      await pdvLog(request, { category: 'FINANCEIRO', action: 'NOTA_BAIXADA', description: `Nota baixada pela chave (Meu Danfe) · chave ${parsed.key}${charged ? ' · consulta cobrada' : ''}` })
       return { ...nota, xml, downloadedFrom: downloader.name }
     } catch (err) {
       if (err.statusCode && err.code) request.log.warn({ userId, key: parsed.key, code: err.code }, 'Falha ao baixar NF-e pela chave')
@@ -367,6 +369,10 @@ export class PurchaseInvoiceController {
       }, { timeout: 30000 })
 
       const { xml, ...invoice } = result.invoice
+      await pdvLog(request, {
+        category: 'FINANCEIRO', action: 'NOTA_LANCADA', amount: Number(invoice.totalInvoice),
+        description: `Nota fiscal lançada: nº ${invoice.number || 's/n'}${invoice.supplierName ? ` · ${invoice.supplierName}` : ''} · ${brl(invoice.totalInvoice)} · ${invoice._count?.items ?? 0} itens · ${invoice.installments?.length || 0} parcela(s)`,
+      })
       return reply.status(201).send({ ...invoice, created: result.created })
     } catch (err) {
       if (err?.code === 'P2002' && String(err.meta?.target || '').includes('access_key')) {

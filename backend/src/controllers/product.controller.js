@@ -1,6 +1,7 @@
 import prisma from '../config/database.js'
 import { resolveOwnedEventId } from '../services/catalog-event.service.js'
 import { parsePdvFields, duplicateFieldMessage } from '../services/product-pdv.service.js'
+import { pdvLog, fromPdv, brl } from '../services/pdv-log.service.js'
 
 // Salva o produto e transforma "código repetido" em 409 com mensagem clara
 async function savePdvAware(reply, fn) {
@@ -130,6 +131,7 @@ export class ProductController {
       where: { id: product.id },
       include: { category: true, event: { select: eventSelect }, ...productAdditionalsInclude },
     })
+    if (fromPdv(request)) await pdvLog(request, { category: 'CADASTRO', action: 'PRODUTO_NOVO', description: `Produto cadastrado: ${created.name} · ${brl(created.price)}` })
     return reply.status(201).send(mapAdditionals(created))
   }
 
@@ -195,6 +197,7 @@ export class ProductController {
       where: { id: product.id },
       include: { category: true, event: { select: eventSelect }, ...productAdditionalsInclude },
     })
+    if (fromPdv(request)) await pdvLog(request, { category: 'CADASTRO', action: 'PRODUTO_EDITADO', description: `Produto editado: ${updated.name} · ${brl(updated.price)}` })
     return mapAdditionals(updated)
   }
 

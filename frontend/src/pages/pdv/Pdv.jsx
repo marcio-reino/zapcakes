@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import {
   FiCamera, FiMoreVertical, FiTrash2, FiMinus, FiPlus, FiCloud, FiCloudOff, FiRefreshCw,
-  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiSettings, FiLock, FiSearch,
+  FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiSettings, FiLock, FiSearch, FiFileText,
   FiChevronDown, FiChevronLeft, FiCalendar,
 } from 'react-icons/fi'
 import { LuScanBarcode, LuScale, LuPackagePlus, LuPackage, LuFileInput, LuTruck } from 'react-icons/lu'
@@ -23,6 +23,7 @@ import { useInstallApp } from './pdvInstall.js'
 import { InstallHelpModal } from './PdvInstallHelp.jsx'
 import { SettingsModal } from './PdvSettings.jsx'
 import { ProductsModal } from './PdvProducts.jsx'
+import { LogsModal } from './PdvLogs.jsx'
 import { SuppliersModal } from './PdvSuppliers.jsx'
 import { OrderCustomerModal } from './PdvOrderCustomer.jsx'
 import { CategoryProductsModal, QuantityPicker } from './PdvCategoryProducts.jsx'
@@ -144,6 +145,14 @@ export default function Pdv() {
       return undefined
     }
   }, [sessionKey, readRegister, saveRegister])
+
+  // O servidor grava no Log do PDV quem fez cada operação: manda o caixa aberto deste aparelho
+  const sessionIdForLog = session?.id
+  useEffect(() => {
+    if (sessionIdForLog) api.defaults.headers.common['X-Pdv-Session'] = String(sessionIdForLog)
+    else delete api.defaults.headers.common['X-Pdv-Session']
+    return () => { delete api.defaults.headers.common['X-Pdv-Session'] }
+  }, [sessionIdForLog])
 
   // Fila de vendas sem internet
   const sync = usePdvSync(user?.id, (payload) => api.post('/pdv/sales', payload), (sent) => {
@@ -543,6 +552,7 @@ export default function Pdv() {
                 <MenuItem icon={FiArrowDownCircle} label="Suprimento" onClick={() => { setMenuOpen(false); setModal({ type: 'cash', initialType: 'SUPRIMENTO' }) }} />
                 <MenuItem icon={FiList} label="Caixas" onClick={() => { setMenuOpen(false); setModal({ type: 'registers' }) }} />
                 <MenuItem icon={FiLock} label="Fechar caixa" onClick={() => { setMenuOpen(false); if (session) setClosing(true) }} />
+                <MenuItem icon={FiFileText} label="Log" onClick={() => { setMenuOpen(false); setModal({ type: 'logs' }) }} />
                 <hr className="my-2 border-gray-200 dark:border-gray-700" />
                 <MenuItem icon={LuPackage} label="Produtos" hint="F4" onClick={() => { setMenuOpen(false); setModal({ type: 'products' }) }} />
                 <MenuItem icon={LuTruck} label="Fornecedores" onClick={() => { setMenuOpen(false); setModal({ type: 'suppliers' }) }} />
@@ -925,6 +935,7 @@ export default function Pdv() {
         <ProductsModal categories={categories} onClose={closeModal} onChanged={reload} onRefreshCatalog={reload} />
       )}
       {modal?.type === 'suppliers' && <SuppliersModal onClose={closeModal} />}
+      {modal?.type === 'logs' && <LogsModal onClose={closeModal} />}
       {modal?.type === 'invoice' && (
         <PdvInvoiceImport onClose={closeModal} onPosted={() => { reload(); reloadPayables() }} />
       )}

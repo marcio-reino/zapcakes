@@ -1,4 +1,5 @@
 import prisma from '../config/database.js'
+import { pdvLog } from '../services/pdv-log.service.js'
 
 export class PdvController {
   // Catálogo do PDV: produtos ativos com "Mostrar no PDV" ligado + categorias para o cadastro rápido
@@ -37,6 +38,7 @@ export class PdvController {
     const owned = await prisma.product.count({ where: { userId, id: { in: ids } } })
     if (owned !== ids.length) return reply.status(400).send({ error: 'Produto não encontrado' })
     await prisma.$transaction(ids.map((id, idx) => prisma.product.update({ where: { id }, data: { pdvSort: idx + 1 } })))
+    await pdvLog(request, { category: 'CADASTRO', action: 'ORDEM_PRODUTOS', description: `Ordem dos produtos alterada (${ids.length} produtos)` })
     return { ok: true }
   }
 

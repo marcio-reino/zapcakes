@@ -1,5 +1,6 @@
 import prisma from '../config/database.js'
 import { requireAccessPassword } from '../services/access-password.service.js'
+import { pdvLog } from '../services/pdv-log.service.js'
 
 // Caixas (PDV): cadastro e situação de cada um (aberto por quem, vendas do caixa aberto, último caixa).
 // Um caixa pode estar aberto em um aparelho por vez; vários caixas podem estar abertos ao mesmo tempo.
@@ -50,6 +51,7 @@ export class PdvRegisterController {
     if (!name) return reply.status(400).send({ error: 'Informe o nome do caixa' })
     if (await prisma.pdvRegister.findFirst({ where: { userId, name } })) return reply.status(409).send({ error: 'Já existe um caixa com este nome' })
     const r = await prisma.pdvRegister.create({ data: { userId, name } })
+    await pdvLog(request, { category: 'CADASTRO', action: 'CAIXA_NOVO', description: `Caixa cadastrado: ${name}` })
     return reply.status(201).send({ id: r.id, name: r.name, active: r.active })
   }
 
@@ -73,6 +75,11 @@ export class PdvRegisterController {
       }
     }
     const saved = await prisma.pdvRegister.update({ where: { id }, data })
+    const what = [
+      data.name && data.name !== r.name && `renomeado de ${r.name} para ${data.name}`,
+      data.active !== undefined && data.active !== r.active && (data.active ? 'ativado' : 'desativado'),
+    ].filter(Boolean)
+    if (what.length) await pdvLog(request, { category: 'CADASTRO', action: 'CAIXA_EDITADO', description: `Caixa ${r.name} ${what.join(' e ')}` })
     return { id: saved.id, name: saved.name, active: saved.active }
   }
   // Caixa nunca é excluído (decisão do dono): só desativado ou ativado

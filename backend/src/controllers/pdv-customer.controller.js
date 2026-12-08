@@ -3,6 +3,7 @@ import prisma from '../config/database.js'
 import evolutionApi from '../config/evolution.js'
 import { normalizePhone, isValidPhone } from '../services/pdv-order.service.js'
 import { temporaryPassword, storeLoginUrl, buildWelcomeMessage, whatsappNumber } from '../services/customer-welcome.service.js'
+import { pdvLog } from '../services/pdv-log.service.js'
 
 // Envia as boas-vindas (site, login e senha) pelo WhatsApp do ZapCakes; se ele estiver fora do ar,
 // pelo WhatsApp conectado da própria confeitaria. Nunca derruba o cadastro: devolve o que aconteceu.
@@ -71,6 +72,7 @@ export class PdvCustomerController {
       },
     })
     const welcome = await sendWelcome(request, userId, customer, plain)
+    await pdvLog(request, { category: 'CADASTRO', action: 'CLIENTE_NOVO', description: `Cliente cadastrado: ${customer.name} · ${welcome.sent ? 'boas-vindas enviadas no WhatsApp' : `boas-vindas não enviadas (${welcome.reason})`}` })
     return reply.status(201).send({ customer: present(customer), welcome })
   }
 }

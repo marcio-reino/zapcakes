@@ -1,5 +1,6 @@
 import prisma from '../config/database.js'
 import { spTodayYmd, summarize, ymdOf, dateFromYmd, classifyDue, describeDue } from '../services/payable.service.js'
+import { pdvLog, brl } from '../services/pdv-log.service.js'
 
 const isYmd = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`))
 
@@ -11,6 +12,12 @@ const include = {
       _count: { select: { installments: true } },
     },
   },
+}
+
+// "Nota 123 (parcela 1/3) · Fornecedor" para o log
+function payableName(p) {
+  const supplier = p.invoice.supplier?.tradeName || p.invoice.supplier?.name || p.invoice.supplierName || 'Fornecedor'
+  return `Nota ${p.invoice.number || 's/n'} (parcela ${p.number}/${p.invoice._count.installments}) · ${supplier}`
 }
 
 function present(p, today) {
@@ -75,6 +82,7 @@ export class PayableController {
       data: { status: 'PAID', paidAt: new Date(`${paidYmd}T12:00:00.000Z`) },
       include,
     })
+    await pdvLog(request, { category: 'FINANCEIRO', action: 'CONTA_PAGA', amount: Number(updated.amount), description: `Conta paga: ${payableName(updated)} · ${brl(updated.amount)} · pago em ${paidYmd.split('-').reverse().join('/')}` })
     return present(updated, spTodayYmd())
   }
 
@@ -83,6 +91,7 @@ export class PayableController {
     if (!p) return reply.status(404).send({ error: 'Conta não encontrada' })
     if (p.status !== 'PAID') return reply.status(409).send({ error: 'Esta conta não está paga' })
     const updated = await prisma.payableInstallment.update({ where: { id: p.id }, data: { status: 'OPEN', paidAt: null }, include })
+    await pdvLog(request, { category: 'FINANCEIRO', action: 'PAGAMENTO_DESFEITO', amount: Number(updated.amount), description: `Pagamento desfeito: ${payableName(updated)} · ${brl(updated.amount)}` })
     return present(updated, spTodayYmd())
   }
 
@@ -102,6 +111,7 @@ export class PayableController {
       data.amount = amount
     }
     const updated = await prisma.payableInstallment.update({ where: { id: p.id }, data, include })
+    await pdvLog(request, { category: 'FINANCEIRO', action: 'CONTA_EDITADA', amount: Number(updated.amount), description: `Conta alterada: ${payableName(updated)} · vence ${ymdOf(updated.dueDate).split('-').reverse().join('/')} · ${brl(updated.amount)}` })
     return present(updated, spTodayYmd())
   }
 }

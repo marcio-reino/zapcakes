@@ -1,5 +1,6 @@
 import prisma from '../config/database.js'
 import { parseSupplier } from '../services/supplier.service.js'
+import { pdvLog } from '../services/pdv-log.service.js'
 
 const round2 = (v) => Math.round(Number(v) * 100) / 100
 
@@ -50,6 +51,7 @@ export class SupplierController {
     if (parsed.error) return reply.status(400).send({ error: parsed.error })
     try {
       const supplier = await prisma.supplier.create({ data: { userId: request.user.id, ...parsed.data } })
+      await pdvLog(request, { category: 'CADASTRO', action: 'FORNECEDOR_NOVO', description: `Fornecedor cadastrado: ${supplier.tradeName || supplier.name}` })
       return reply.status(201).send(supplier)
     } catch (err) {
       if (err.code === 'P2002') return reply.status(409).send({ error: DUPLICATE })
@@ -65,7 +67,9 @@ export class SupplierController {
     const parsed = parseSupplier(request.body)
     if (parsed.error) return reply.status(400).send({ error: parsed.error })
     try {
-      return await prisma.supplier.update({ where: { id }, data: parsed.data })
+      const saved = await prisma.supplier.update({ where: { id }, data: parsed.data })
+      await pdvLog(request, { category: 'CADASTRO', action: 'FORNECEDOR_EDITADO', description: `Fornecedor editado: ${saved.tradeName || saved.name}` })
+      return saved
     } catch (err) {
       if (err.code === 'P2002') return reply.status(409).send({ error: DUPLICATE })
       throw err
