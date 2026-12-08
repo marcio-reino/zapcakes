@@ -3,8 +3,10 @@
 // MediaPipe Image Embedder (MobileNet V3). Reconhecer = comparar a assinatura da câmera com as
 // das fotos cadastradas e pegar as mais parecidas (similaridade de cosseno).
 
-// O motor (.wasm) vai junto com o app; o modelo vem do Google na primeira vez e fica no cache do navegador.
-const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_small/float32/1/mobilenet_v3_small.tflite'
+// O motor (.wasm) e o modelo vão junto com o app (nada vem de fora); no primeiro uso ficam guardados no navegador.
+// Modelo: MobileNet V3 small (MediaPipe Image Embedder, float32 v1), copiado de storage.googleapis.com/mediapipe-models
+// em 2026-12-08 — MD5 AeDiObdIM+qjK6qSBsSBYw== (o mesmo publicado pelo Google), SHA-256 bbbb4c51…94bc40.
+const MODEL_URL_IMPORT = () => import('./models/mobilenet_v3_small.tflite?url')
 
 // Limites de semelhança (0 a 1). Ajustáveis depois dos testes com os produtos reais.
 export const VISION = {
@@ -20,11 +22,12 @@ export function loadEmbedder() {
       import('@mediapipe/tasks-vision'),
       import('@mediapipe/tasks-vision/vision_wasm_internal.js?url'),
       import('@mediapipe/tasks-vision/vision_wasm_internal.wasm?url'),
+      MODEL_URL_IMPORT(),
     ])
-      .then(([mp, loader, wasm]) => mp.ImageEmbedder.createFromOptions(
+      .then(([mp, loader, wasm, model]) => mp.ImageEmbedder.createFromOptions(
         { wasmLoaderPath: loader.default, wasmBinaryPath: wasm.default },
         {
-          baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
+          baseOptions: { modelAssetPath: model.default, delegate: 'CPU' },
           runningMode: 'IMAGE',
           l2Normalize: true,
           quantize: false,
