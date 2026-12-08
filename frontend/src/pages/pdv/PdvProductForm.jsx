@@ -5,6 +5,7 @@ import api from '../../services/api.js'
 import { PdvModal } from './PdvModals.jsx'
 import { CameraOverlay } from './PdvCamera.jsx'
 import { isValidGtin } from './pdvUtils.js'
+import { VisionPhotos } from './PdvVisionPhotos.jsx'
 
 const NEW_CATEGORY = '__new__'
 
@@ -37,6 +38,7 @@ export function PdvProductForm({ categories, initialBarcode = '', product = null
   }))
   const [saving, setSaving] = useState(false)
   const [scanning, setScanning] = useState(false)
+  const [pendingPhotos, setPendingPhotos] = useState([]) // fotos de reconhecimento de produto novo (sobem ao cadastrar)
   const nameRef = useRef(null)
 
   useEffect(() => { setTimeout(() => nameRef.current?.focus(), 50) }, [])
@@ -79,6 +81,14 @@ export function PdvProductForm({ categories, initialBarcode = '', product = null
         ? await api.put(`/products/${product.id}`, body)
         : await api.post('/products', body)
       toast.success(editing ? 'Produto atualizado' : 'Produto cadastrado')
+      // Produto novo: envia as fotos de reconhecimento tiradas antes de cadastrar
+      if (!editing && pendingPhotos.length) {
+        let failed = 0
+        for (const ph of pendingPhotos) {
+          try { await api.post(`/pdv/products/${saved.id}/vision`, { image: ph.dataUrl, embedding: ph.embedding }) } catch { failed++ }
+        }
+        if (failed) toast.error(`${failed} foto(s) de reconhecimento não foram enviadas. Edite o produto para tentar de novo.`)
+      }
       onSaved({ ...saved, price: Number(saved.price) })
     } catch (err) {
       toast.error(err.response?.data?.error || 'Erro ao salvar o produto')
@@ -181,6 +191,8 @@ export function PdvProductForm({ categories, initialBarcode = '', product = null
             <Toggle label="Mostrar no PDV" hint="Aparece na tela de vendas do caixa" checked={form.pdvVisible} onChange={(v) => set({ pdvVisible: v })} />
             {editing && <Toggle label="Produto ativo" hint="Desligado, some do PDV e da loja" checked={form.active} onChange={(v) => set({ active: v })} />}
           </div>
+
+          <VisionPhotos productId={editing ? product.id : null} pending={pendingPhotos} onPending={setPendingPhotos} />
 
           <p className="text-xs text-gray-500 dark:text-gray-400 flex items-start gap-1.5">
             <FiPlus className="mt-0.5 shrink-0" /> É o mesmo cadastro de Produtos do painel. Foto, descrição e dados fiscais podem ser completados lá.

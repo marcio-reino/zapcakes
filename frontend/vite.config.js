@@ -9,7 +9,8 @@ function pdvServiceWorker() {
     name: 'pdv-service-worker',
     apply: 'build',
     generateBundle(_options, bundle) {
-      const files = Object.keys(bundle).filter((f) => /\.(js|css|wasm|svg|png|jpe?g|webp|woff2?)$/.test(f) && !f.endsWith('pdv-sw.js'))
+      // O motor do leitor por imagem (14 MB) não entra na pré-cópia: é guardado no primeiro uso
+      const files = Object.keys(bundle).filter((f) => /\.(js|css|wasm|svg|png|jpe?g|webp|woff2?)$/.test(f) && !f.endsWith('pdv-sw.js') && !/vision_wasm|tasks-vision|vision_bundle/.test(f))
       const extra = ['favicon.png', 'logo.svg', 'pdv-manifest.json', 'pdv-icon-192.png', 'pdv-icon-512.png']
       const template = readFileSync(new URL('./src/pdv-sw.template.js', import.meta.url), 'utf8')
       const source = template

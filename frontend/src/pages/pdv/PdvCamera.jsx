@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
-import { FiX, FiCheckCircle, FiZap, FiCameraOff, FiMinus, FiPlus } from 'react-icons/fi'
+import { FiX, FiCheckCircle, FiZap, FiCameraOff, FiMinus, FiPlus, FiImage } from 'react-icons/fi'
+import { loadEmbedder, embed, squareCrop, rankMatches, confidentPick, VISION } from './pdvVision.js'
 
 // ---------------------------------------------------------------------------
 // Leitura pela câmera (webcam no PC, câmera traseira no celular/tablet).
@@ -113,7 +114,13 @@ const VARIANTS = [
 // Códigos curtos (EAN-8/UPC-E) erram mais com webcam: pedem uma confirmação a mais
 const confirmationsFor = (code) => (code.length >= 12 ? 2 : 3)
 
-export function CameraOverlay({ onClose, onDetect }) {
+// Leitor por imagem: o código de barras tem 2 tentativas (cada uma ~1,5 s); sem leitura, a câmera passa
+// a comparar a imagem com as fotos cadastradas. O código continua sendo procurado ao mesmo tempo.
+const BARCODE_TRY_MS = 1500
+const BARCODE_TRIES = 2
+
+// vision (opcional): { load: () => Promise<índice>, onPick: (produto) => void }
+export function CameraOverlay({ onClose, onDetect, vision = null }) {
   const videoRef = useRef(null)
   const trackRef = useRef(null)
   const doneRef = useRef(false)
@@ -133,6 +140,12 @@ export function CameraOverlay({ onClose, onDetect }) {
   // Foco da câmera: null = ainda não sabe; { manual: bool (aceita distância), auto: bool, min, max, step, value, mode }
   const [focus, setFocus] = useState(null)
   const frameRef = useRef(null)
+  const visionRef = useRef(vision)
+  visionRef.current = vision
+  const [phase, setPhase] = useState('barcode') // barcode | vision
+  const [barcodeTry, setBarcodeTry] = useState(1)
+  const [visionState, setVisionState] = useState('loading') // loading | ready | empty | error
+  const [matches, setMatches] = useState([])
 
   useEffect(() => {
     function onKey(e) { if (e.key === 'Escape') onClose() }
@@ -285,6 +298,71 @@ export function CameraOverlay({ onClose, onDetect }) {
     }
   }, [deviceId, retry])
 
+  // Produto reconhecido (sozinho ou tocado na sugestão)
+  function acceptProduct(product) {
+    if (doneRef.current) return
+    doneRef.current = true
+    beep()
+    setDetected(product.name)
+    trackRef.current?.stop()
+    setTimeout(() => visionRef.current?.onPick(product), 450)
+  }
+
+  const hasVision = !!vision
+  useEffect(() => {
+    if (!hasVision || status !== 'scanning') return undefined
+    let cancelled = false
+    let timer
+    let index = null
+    let lastPick = null
+    const started = Date.now()
+    setPhase('barcode')
+    setBarcodeTry(1)
+    setMatches([])
+    setVisionState('loading')
+    // Carrega o modelo e as fotos enquanto o código é tentado
+    const ready = Promise.all([loadEmbedder(), visionRef.current.load()])
+    ready.catch(() => {})
+
+    async function tick() {
+      if (cancelled || doneRef.current) return
+      const elapsed = Date.now() - started
+      if (elapsed < BARCODE_TRY_MS * BARCODE_TRIES) {
+        setBarcodeTry(Math.min(BARCODE_TRIES, Math.floor(elapsed / BARCODE_TRY_MS) + 1))
+        timer = setTimeout(tick, 200)
+        return
+      }
+      setPhase('vision')
+      if (!index) {
+        try {
+          index = (await ready)[1]
+        } catch {
+          if (!cancelled) setVisionState('error')
+          return
+        }
+        if (cancelled) return
+        if (!index.length) { setVisionState('empty'); return }
+        setVisionState('ready')
+      }
+      const video = videoRef.current
+      if (video?.videoWidth) {
+        try {
+          const vector = await embed(squareCrop(video, 256))
+          if (cancelled || doneRef.current) return
+          const found = rankMatches(vector, index).filter((m) => m.score >= VISION.MIN_SCORE)
+          setMatches(found)
+          // Escolhe sozinho só se o mesmo produto vencer com folga em duas leituras seguidas
+          const pick = confidentPick(found)
+          if (pick && lastPick === pick.id) return acceptProduct(pick)
+          lastPick = pick?.id ?? null
+        } catch { /* quadro ruim: tenta o próximo */ }
+      }
+      timer = setTimeout(tick, 500)
+    }
+    tick()
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [hasVision, status, deviceId, retry])
+
   function changeCamera(id) {
     saveCamera(id)
     setDeviceId(id)
@@ -325,10 +403,16 @@ export function CameraOverlay({ onClose, onDetect }) {
         {status === 'scanning' && !detected && (
           <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 px-3 pb-2 text-[11px] text-white/80 pointer-events-none">
             <span className={`px-2 py-0.5 rounded-full ${seen ? 'bg-amber-500 text-white font-semibold' : 'bg-black/40'}`}>
-              {seen ? 'Código à vista: segure parado e ajuste a distância' : 'Procurando código…'}
+              {seen ? 'Código à vista: segure parado e ajuste a distância'
+                : hasVision && phase === 'vision' ? 'Reconhecendo pela imagem… (o código continua valendo)'
+                  : hasVision ? `Procurando código… tentativa ${barcodeTry} de ${BARCODE_TRIES}` : 'Procurando código…'}
             </span>
             {info && <span className="px-1.5 py-0.5 rounded bg-black/40">{info}</span>}
           </div>
+        )}
+
+        {hasVision && phase === 'vision' && status === 'scanning' && !detected && (
+          <span className="absolute inset-y-2 left-1/2 -translate-x-1/2 aspect-square rounded-lg border-2 border-dashed border-white/80 pointer-events-none" />
         )}
 
         <span className={`${corner} top-0 left-0 border-t-4 border-l-4 rounded-tl-xl`} />
@@ -336,7 +420,7 @@ export function CameraOverlay({ onClose, onDetect }) {
         <span className={`${corner} bottom-0 left-0 border-b-4 border-l-4 rounded-bl-xl`} />
         <span className={`${corner} bottom-0 right-0 border-b-4 border-r-4 rounded-br-xl`} />
 
-        {status === 'scanning' && !detected && (
+        {status === 'scanning' && !detected && !(hasVision && phase === 'vision') && (
           <span className="pdv-scan-line absolute left-3 right-3 h-0.5 bg-red-500 shadow-[0_0_12px_2px_rgba(239,68,68,0.7)]" />
         )}
 
@@ -360,6 +444,33 @@ export function CameraOverlay({ onClose, onDetect }) {
           </div>
         )}
       </div>
+
+      {hasVision && phase === 'vision' && status === 'scanning' && !detected && (
+        <div className="mt-2 w-72 md:w-[28rem] rounded-xl bg-white dark:bg-gray-800 shadow-2xl ring-1 ring-black/10 p-2.5" aria-live="polite">
+          <p className="flex items-center gap-1.5 px-1 text-xs font-semibold text-gray-500 dark:text-gray-400">
+            <FiImage /> Reconhecimento por imagem
+          </p>
+          {visionState === 'loading' && <p className="px-1 py-2 text-sm text-gray-600 dark:text-gray-300">Preparando o reconhecimento…</p>}
+          {visionState === 'error' && <p className="px-1 py-2 text-sm text-red-600 dark:text-red-400">Não foi possível carregar o reconhecimento. Na primeira vez ele precisa de internet.</p>}
+          {visionState === 'empty' && <p className="px-1 py-2 text-sm text-gray-600 dark:text-gray-300">Nenhum produto tem fotos de reconhecimento. Cadastre em Produtos → editar produto → Fotos para reconhecimento.</p>}
+          {visionState === 'ready' && (matches.length === 0 ? (
+            <p className="px-1 py-2 text-sm text-gray-600 dark:text-gray-300">Não reconheci. Coloque o produto dentro do quadrado tracejado.</p>
+          ) : (
+            <div className="mt-1.5 grid gap-1.5">
+              {matches.map((m, i) => (
+                <button
+                  key={m.product.id}
+                  onClick={() => acceptProduct(m.product)}
+                  className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left font-medium ${i === 0 ? 'bg-green-600 hover:bg-green-700 text-white' : 'bg-gray-100 hover:bg-gray-200 text-gray-800 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100'}`}
+                >
+                  <span className="truncate">{m.product.name}</span>
+                  <span className={`shrink-0 text-sm tabular-nums ${i === 0 ? 'text-white/85' : 'text-gray-500 dark:text-gray-400'}`}>{Math.round(m.score * 100)}%</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="mt-2 flex flex-wrap items-stretch justify-end gap-2">
         {devices.length > 1 && !detected && (

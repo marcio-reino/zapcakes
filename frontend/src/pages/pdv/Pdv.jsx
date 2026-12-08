@@ -13,6 +13,7 @@ import logo from '../../assets/logo.svg'
 import { PAYMENT_METHODS, brl, kg, round2, parseScaleLabel, categoryColor, matchesName } from './pdvUtils.js'
 import { PaymentModal, WeightModal, CashMoveModal, METHOD_ICONS } from './PdvModals.jsx'
 import { CameraOverlay } from './PdvCamera.jsx'
+import { buildIndex } from './pdvVision.js'
 import { OpenCashScreen, CloseCashScreen } from './PdvCashScreens.jsx'
 import { PdvProductForm } from './PdvProductForm.jsx'
 import { PdvInvoiceImport } from './PdvInvoiceImport.jsx'
@@ -272,6 +273,17 @@ export default function Pdv() {
     if (product.soldBy === 'KG') setModal({ type: 'weight', product })
     else setModal({ type: 'qty', product })
   }, [])
+
+  // Leitor por imagem na câmera: fotos dos produtos do PDV e o que fazer com o produto reconhecido
+  const productsRef = useRef(products)
+  productsRef.current = products
+  const cameraVision = useMemo(() => ({
+    load: async () => {
+      const { data } = await api.get('/pdv/vision/index')
+      return buildIndex(data, productsRef.current)
+    },
+    onPick: (product) => { setModal(null); pickProduct(product) },
+  }), [pickProduct])
 
   // Leitura do campo: código de barras, etiqueta da balança, "3*código" ou nome
   const handleCode = useCallback((raw) => {
@@ -971,6 +983,7 @@ export default function Pdv() {
       )}
       {modal?.type === 'camera' && (
         <CameraOverlay
+          vision={cameraVision}
           onClose={closeModal}
           onDetect={(code) => {
             // Pesquisa o produto na hora, como o leitor USB. Se não achar, o código fica no campo para conferir.

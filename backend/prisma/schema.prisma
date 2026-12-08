@@ -50,6 +50,7 @@ model User {
   pdvRegisters          PdvRegister[]
   pdvOperators          PdvOperator[]
   pdvLogs               PdvLog[]
+  productVisionImages   ProductVisionImage[]
   cashSessions          CashSession[]
   sales                 Sale[]
   certificate           DigitalCertificate?
@@ -329,6 +330,7 @@ model Product {
   supplierItems      SupplierItem[]
   purchaseItems      PurchaseInvoiceItem[]
   saleItems          SaleItem[]
+  visionImages       ProductVisionImage[]
 
   @@unique([userId, barcode])
   @@unique([userId, scaleCode])
@@ -1129,4 +1131,21 @@ model PdvLog {
   @@index([userId, createdAt])
   @@index([userId, category, createdAt])
   @@map("pdv_logs")
+}
+
+// Fotos de reconhecimento do produto (até 3): a câmera do PDV compara a imagem com a "assinatura" de cada foto
+model ProductVisionImage {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  productId Int      @map("product_id")
+  imageUrl  String   @map("image_url") @db.Text
+  embedding Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([productId])
+  @@map("product_vision_images")
 }
