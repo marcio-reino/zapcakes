@@ -329,7 +329,7 @@ function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk
 const WIDTHS = [[48, '80 mm'], [32, '58 mm']]
 // Driver de impressão (app Android): o APK fica em frontend/public/downloads, servido pelo próprio ZapCakes
 const PRINT_DRIVER_URL = '/downloads/zapcakes-print.apk'
-const PRINT_DRIVER_VERSION = '1.1.1'
+const PRINT_DRIVER_VERSION = '1.1.2'
 
 function Switch({ checked, onChange, label }) {
   return (

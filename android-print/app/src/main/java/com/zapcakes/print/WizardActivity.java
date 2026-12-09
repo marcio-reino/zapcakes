@@ -2,6 +2,10 @@ package com.zapcakes.print;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.net.wifi.ScanResult;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
@@ -27,6 +31,10 @@ import android.widget.TextView;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Assistente para impressora nova (de fábrica): leva a impressora para o Wi-Fi da loja sem abrir a página dela.
@@ -78,6 +86,7 @@ public class WizardActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        unregisterScanReceiver();
         releasePrinterNetwork();
         super.onDestroy();
     }
@@ -98,12 +107,26 @@ public class WizardActivity extends Activity {
         card.addView(net, Ui.spaced(this, 10));
 
         card.addView(Ui.label(this, "Nome do Wi-Fi (2,4 GHz)"));
+        LinearLayout ssidRow = Ui.row(this);
+        ssidRow.setGravity(Gravity.CENTER_VERTICAL);
         ssidField = Ui.field(this, "Ex.: MSR", InputType.TYPE_CLASS_TEXT);
         ssidField.setText(ssid.isEmpty() ? currentSsid() : ssid);
-        card.addView(ssidField);
+        ssidRow.addView(ssidField, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button scanWifi = Ui.secondary(this, "Procurar redes");
+        LinearLayout.LayoutParams scanLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT);
+        scanLp.leftMargin = Ui.dp(this, 8);
+        ssidRow.addView(scanWifi, scanLp);
+        card.addView(ssidRow);
+        TextView scanStatus = Ui.text(this, "", 13, false, Ui.MUTED);
+        scanStatus.setVisibility(View.GONE);
+        card.addView(scanStatus, Ui.spaced(this, 6));
+        LinearLayout wifiList = new LinearLayout(this);
+        wifiList.setOrientation(LinearLayout.VERTICAL);
+        card.addView(wifiList);
+        scanWifi.setOnClickListener(v -> scanWifi(scanWifi, scanStatus, wifiList));
 
         card.addView(Ui.label(this, "Senha do Wi-Fi"));
-        EditText keyField = Ui.passwordField(this, "Senha da rede da loja");
+        EditText keyField = Ui.passwordField(this, "Senha");
         keyField.setText(key);
         card.addView(keyField);
 
@@ -135,6 +158,91 @@ public class WizardActivity extends Activity {
             stepPrinter();
         });
         content.addView(next, Ui.spaced(this, 16));
+    }
+
+    // ---------------------------------------------------------------- busca de redes Wi-Fi
+
+    private BroadcastReceiver scanReceiver;
+
+    /** Lista os Wi-Fi ao redor (o Android exige a permissão de localização e a Localização ligada). */
+    private void scanWifi(Button button, TextView status, LinearLayout list) {
+        status.setVisibility(View.VISIBLE);
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            status.setTextColor(Ui.AMBER);
+            status.setText("Permita o acesso à localização para ver as redes Wi-Fi (o Android exige isso).");
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, REQ_LOCATION);
+            return;
+        }
+        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        if (wm == null) return;
+        button.setEnabled(false);
+        status.setTextColor(Ui.MUTED);
+        status.setText("Procurando redes Wi-Fi…");
+        list.removeAllViews();
+        final boolean[] shown = {false};
+        Runnable show = () -> {
+            if (shown[0] || destroyed) return;
+            shown[0] = true;
+            unregisterScanReceiver();
+            button.setEnabled(true);
+            showNetworks(wm, status, list);
+        };
+        scanReceiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) { main.post(show); }
+        };
+        registerReceiver(scanReceiver, new IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION));
+        boolean started;
+        try { started = wm.startScan(); } catch (Exception e) { started = false; }
+        // O Android limita buscas seguidas: sem busca nova, mostra o que já conhece
+        main.postDelayed(show, started ? 6000 : 300);
+    }
+
+    private void unregisterScanReceiver() {
+        if (scanReceiver == null) return;
+        try { unregisterReceiver(scanReceiver); } catch (Exception ignored) { /* já saiu */ }
+        scanReceiver = null;
+    }
+
+    private void showNetworks(WifiManager wm, TextView status, LinearLayout list) {
+        List<ScanResult> results;
+        try { results = wm.getScanResults(); } catch (SecurityException e) { results = new ArrayList<>(); }
+        // Uma linha por nome (a de sinal mais forte), sem as redes da própria impressora
+        Map<String, ScanResult> best = new LinkedHashMap<>();
+        Map<String, Boolean> has24 = new LinkedHashMap<>();
+        for (ScanResult r : results) {
+            String name = r.SSID;
+            if (name == null || name.trim().isEmpty() || name.startsWith(apPrefix)) continue;
+            boolean is24 = r.frequency < 3000;
+            has24.put(name, Boolean.TRUE.equals(has24.get(name)) || is24);
+            ScanResult cur = best.get(name);
+            if (cur == null || r.level > cur.level) best.put(name, r);
+        }
+        List<ScanResult> sorted = new ArrayList<>(best.values());
+        sorted.sort((a, b) -> Integer.compare(b.level, a.level));
+        list.removeAllViews();
+        if (sorted.isEmpty()) {
+            status.setTextColor(Ui.AMBER);
+            status.setText("Nenhuma rede encontrada. Confira se a Localização do aparelho está ligada e tente de novo.");
+            return;
+        }
+        status.setTextColor(Ui.MUTED);
+        status.setText("Toque na rede da loja:");
+        for (ScanResult r : sorted) {
+            boolean ok24 = Boolean.TRUE.equals(has24.get(r.SSID));
+            String signal = r.level >= -60 ? "sinal forte" : r.level >= -75 ? "sinal bom" : "sinal fraco";
+            String band = ok24 ? "2,4 GHz" : "só 5 GHz · a impressora não usa";
+            Button b = Ui.secondary(this, r.SSID + "\n" + band + " · " + signal);
+            b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+            b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            if (!ok24) b.setTextColor(Ui.MUTED);
+            b.setOnClickListener(v -> {
+                ssidField.setText(r.SSID);
+                list.removeAllViews();
+                status.setTextColor(Ui.GREEN_DARK);
+                status.setText(ok24 ? "Rede escolhida: " + r.SSID : "Atenção: \"" + r.SSID + "\" parece ser só 5 GHz. A impressora precisa de 2,4 GHz.");
+            });
+            list.addView(b, Ui.spaced(this, 6));
+        }
     }
 
     private String currentSsid() {
