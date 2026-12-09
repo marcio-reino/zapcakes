@@ -327,6 +327,9 @@ function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk
 // Impressora (deste aparelho) e textos do cupom (da conta)
 // ---------------------------------------------------------------------------
 const WIDTHS = [[48, '80 mm'], [32, '58 mm']]
+// Driver de impressão (app Android): o APK fica em frontend/public/downloads, servido pelo próprio ZapCakes
+const PRINT_DRIVER_URL = '/downloads/zapcakes-print.apk'
+const PRINT_DRIVER_VERSION = '1.0.1'
 
 function Switch({ checked, onChange, label }) {
   return (
@@ -406,11 +409,16 @@ function PrinterSection() {
             <Switch checked={prefs.auto} onChange={(v) => update({ auto: v })} label="Imprimir o cupom ao finalizar a venda" />
           </div>
           <div className="p-4 md:p-5 space-y-2">
-            <p className="font-semibold text-gray-900 dark:text-white">Impressão pelo app ZapCakes Print</p>
-            <p className="text-sm md:text-xs text-gray-600 dark:text-gray-300">
-              O cupom sai direto na impressora térmica da rede, sem janela. No tablet Android, instale o app <b>ZapCakes Print</b>,
-              toque em "Procurar impressoras" e escolha a impressora. Na primeira impressão, se o Android perguntar, escolha ZapCakes Print e "Sempre".
-            </p>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-gray-900 dark:text-white">Driver ZapCakes Print <span className="font-normal text-sm text-gray-500 dark:text-gray-400">v{PRINT_DRIVER_VERSION}</span></p>
+                <p className="mt-1 text-sm md:text-xs text-gray-600 dark:text-gray-300">O cupom sai direto na impressora térmica da rede, configurada pelo driver ZapCakes Print.</p>
+              </div>
+              <a href={PRINT_DRIVER_URL} download="zapcakes-print.apk"
+                className="shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold">
+                <FiDownload size={18} /> Baixar o driver (APK)
+              </a>
+            </div>
             {!isAndroid() && (
               <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><FiAlertTriangle className="mt-0.5 shrink-0" /> Este aparelho não é Android: o app de impressão só funciona no tablet ou celular Android.</p>
             )}
