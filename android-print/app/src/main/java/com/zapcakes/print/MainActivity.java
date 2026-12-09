@@ -81,8 +81,6 @@ public class MainActivity extends Activity {
         status = text("", 15, false, GRAY);
         root.addView(status, spaced(20));
 
-        root.addView(text("No PDV", 17, true, Color.BLACK), spaced(28));
-        root.addView(text("Abra o PDV no Chrome → Configurações → Impressora e cupom → escolha \"App ZapCakes Print\" e toque em Imprimir teste. Na primeira vez, se o Android perguntar, escolha ZapCakes Print e \"Sempre\".", 14, false, GRAY), spaced(4));
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
