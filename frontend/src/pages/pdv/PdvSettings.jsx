@@ -409,13 +409,13 @@ function PrinterSection() {
             <Switch checked={prefs.auto} onChange={(v) => update({ auto: v })} label="Imprimir o cupom ao finalizar a venda" />
           </div>
           <div className="p-4 md:p-5 space-y-2">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0 flex-1">
+            <div className="space-y-3">
+              <div>
                 <p className="font-semibold text-gray-900 dark:text-white">Driver ZapCakes Print <span className="font-normal text-sm text-gray-500 dark:text-gray-400">v{PRINT_DRIVER_VERSION}</span></p>
                 <p className="mt-1 text-sm md:text-xs text-gray-600 dark:text-gray-300">O cupom sai direto na impressora térmica da rede, configurada pelo driver ZapCakes Print.</p>
               </div>
               <a href={PRINT_DRIVER_URL} download="zapcakes-print.apk"
-                className="shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold">
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold">
                 <FiDownload size={18} /> Baixar o driver (APK)
               </a>
             </div>
