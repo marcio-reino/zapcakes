@@ -1,0 +1,213 @@
+package com.zapcakes.print;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** Componentes de tela (sem bibliotecas): cabeçalho verde, cartões, campos, botões e indicador de etapas. */
+final class Ui {
+    static final int GREEN = Color.parseColor("#16A34A");
+    static final int GREEN_DARK = Color.parseColor("#15803D");
+    static final int GREEN_SOFT = Color.parseColor("#DCFCE7");
+    static final int INK = Color.parseColor("#111827");
+    static final int MUTED = Color.parseColor("#6B7280");
+    static final int LINE = Color.parseColor("#E5E7EB");
+    static final int PAGE = Color.parseColor("#F3F4F6");
+    static final int RED = Color.parseColor("#DC2626");
+    static final int AMBER = Color.parseColor("#B45309");
+
+    private Ui() {}
+
+    static int dp(Activity a, float v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, a.getResources().getDisplayMetrics());
+    }
+
+    /** Página com cabeçalho verde (respeitando as barras do sistema) e conteúdo rolável. Devolve o conteúdo. */
+    static LinearLayout page(Activity a, String title, String subtitle) {
+        LinearLayout page = new LinearLayout(a);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(PAGE);
+
+        LinearLayout header = new LinearLayout(a);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setBackgroundColor(GREEN);
+        TextView t = text(a, title, 24, true, Color.WHITE);
+        TextView s = text(a, subtitle, 14, false, GREEN_SOFT);
+        header.addView(t);
+        header.addView(s);
+        page.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scroll = new ScrollView(a);
+        scroll.setFillViewport(true);
+        LinearLayout content = new LinearLayout(a);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(a, 16);
+        content.setPadding(pad, pad, pad, pad);
+        scroll.addView(content);
+        page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        final int side = dp(a, 20);
+        header.setPadding(side, dp(a, 16), side, dp(a, 18));
+        page.setOnApplyWindowInsetsListener((v, insets) -> {
+            int top;
+            int bottom;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+                top = bars.top;
+                bottom = bars.bottom;
+            } else {
+                top = insets.getSystemWindowInsetTop();
+                bottom = insets.getSystemWindowInsetBottom();
+            }
+            header.setPadding(side, top + dp(a, 16), side, dp(a, 18));
+            scroll.setPadding(0, 0, 0, bottom);
+            return insets;
+        });
+        a.setContentView(page);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && a.getWindow().getInsetsController() != null) {
+            a.getWindow().getInsetsController().setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+        }
+        return content;
+    }
+
+    static LinearLayout card(Activity a) {
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.WHITE);
+        bg.setCornerRadius(dp(a, 16));
+        bg.setStroke(dp(a, 1), LINE);
+        c.setBackground(bg);
+        c.setElevation(dp(a, 1));
+        int p = dp(a, 18);
+        c.setPadding(p, p, p, p);
+        return c;
+    }
+
+    static TextView text(Activity a, String s, int sp, boolean bold, int color) {
+        TextView t = new TextView(a);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(color);
+        t.setLineSpacing(0, 1.15f);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    static EditText field(Activity a, String hint, int type) {
+        EditText e = new EditText(a);
+        e.setHint(hint);
+        e.setInputType(type);
+        e.setSingleLine(true);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        e.setTextColor(INK);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.WHITE);
+        bg.setCornerRadius(dp(a, 12));
+        bg.setStroke(dp(a, 1), Color.parseColor("#D1D5DB"));
+        e.setBackground(bg);
+        int p = dp(a, 14);
+        e.setPadding(p, p, p, p);
+        return e;
+    }
+
+    static EditText passwordField(Activity a, String hint) {
+        return field(a, hint, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    }
+
+    static TextView label(Activity a, String s) {
+        TextView t = text(a, s, 14, true, INK);
+        t.setPadding(0, dp(a, 14), 0, dp(a, 6));
+        return t;
+    }
+
+    static Button primary(Activity a, String label) {
+        return button(a, label, GREEN, Color.WHITE);
+    }
+
+    static Button secondary(Activity a, String label) {
+        return button(a, label, Color.parseColor("#F3F4F6"), INK);
+    }
+
+    private static Button button(Activity a, String label, int bgColor, int fg) {
+        Button b = new Button(a);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(fg);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(bgColor);
+        bg.setCornerRadius(dp(a, 14));
+        b.setBackground(bg);
+        b.setStateListAnimator(null);
+        b.setGravity(Gravity.CENTER);
+        int p = dp(a, 14);
+        b.setPadding(p, p, p, p);
+        return b;
+    }
+
+    static ProgressBar spinner(Activity a) {
+        ProgressBar p = new ProgressBar(a);
+        p.setIndeterminate(true);
+        return p;
+    }
+
+    /** Indicador "Etapa 2 de 4" com bolinhas. */
+    static View stepper(Activity a, int current, int total, String[] names) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout dots = new LinearLayout(a);
+        dots.setOrientation(LinearLayout.HORIZONTAL);
+        dots.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 1; i <= total; i++) {
+            View d = new View(a);
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(a, 6));
+            g.setColor(i <= current ? GREEN : LINE);
+            d.setBackground(g);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(a, 6), 1f);
+            if (i > 1) lp.leftMargin = dp(a, 6);
+            dots.addView(d, lp);
+        }
+        box.addView(dots);
+        TextView t = text(a, "Etapa " + current + " de " + total + " · " + names[current - 1], 13, true, GREEN_DARK);
+        t.setPadding(0, dp(a, 10), 0, 0);
+        box.addView(t);
+        return box;
+    }
+
+    static LinearLayout.LayoutParams spaced(Activity a, int topDp) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.topMargin = dp(a, topDp);
+        return p;
+    }
+
+    static LinearLayout row(Activity a) {
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        return r;
+    }
+
+    static LinearLayout.LayoutParams weight(Activity a, int leftDp) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        p.leftMargin = dp(a, leftDp);
+        return p;
+    }
+}
