@@ -5,7 +5,7 @@ import {
 } from 'react-icons/fi'
 import api from '../../services/api.js'
 import {
-  readPrinterPrefs, savePrinterPrefs, readReceiptSettings, saveReceiptSettings, receiptLines, printSale, sampleSale, isAndroid,
+  readPrinterPrefs, savePrinterPrefs, readReceiptSettings, saveReceiptSettings, receiptLines, printSale, sampleSale, isAndroid, isWindows,
 } from './pdvPrinter.js'
 
 // Central de configurações do PDV: menu lateral (mesmo estilo do painel) + conteúdo de cada seção.
@@ -328,8 +328,11 @@ function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk
 // ---------------------------------------------------------------------------
 const WIDTHS = [[48, '80 mm'], [32, '58 mm']]
 // Driver de impressão (app Android): o APK fica em frontend/public/downloads, servido pelo próprio ZapCakes
-const PRINT_DRIVER_URL = '/downloads/zapcakes-print.apk'
-const PRINT_DRIVER_VERSION = '1.1.3'
+// Drivers de impressão: app Android (APK) e programa para Windows (EXE), servidos pelo próprio ZapCakes
+const PRINT_DRIVERS = [
+  { id: 'android', label: 'Android', file: 'zapcakes-print.apk', url: '/downloads/zapcakes-print.apk', version: '1.1.3' },
+  { id: 'windows', label: 'Windows', file: 'ZapCakesPrint.exe', url: '/downloads/ZapCakesPrint.exe', version: '1.0.0' },
+]
 
 function Switch({ checked, onChange, label }) {
   return (
@@ -411,16 +414,23 @@ function PrinterSection() {
           <div className="p-4 md:p-5 space-y-2">
             <div className="space-y-3">
               <div>
-                <p className="font-semibold text-gray-900 dark:text-white">Driver ZapCakes Print <span className="font-normal text-sm text-gray-500 dark:text-gray-400">v{PRINT_DRIVER_VERSION}</span></p>
+                <p className="font-semibold text-gray-900 dark:text-white">Driver ZapCakes Print</p>
                 <p className="mt-1 text-sm md:text-xs text-gray-600 dark:text-gray-300">O cupom sai direto na impressora térmica da rede, configurada pelo driver ZapCakes Print.</p>
               </div>
-              <a href={PRINT_DRIVER_URL} download="zapcakes-print.apk"
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold">
-                <FiDownload size={18} /> Baixar o driver (APK)
-              </a>
+              <div className="flex flex-wrap gap-2">
+                {PRINT_DRIVERS.map((d) => {
+                  const mine = d.id === (isWindows() ? 'windows' : isAndroid() ? 'android' : '')
+                  return (
+                    <a key={d.id} href={d.url} download={d.file}
+                      className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg font-semibold ${mine ? 'bg-green-600 hover:bg-green-700 text-white' : 'bg-gray-100 hover:bg-gray-200 text-gray-800 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100'}`}>
+                      <FiDownload size={18} /> Baixar para {d.label} <span className="font-normal text-xs opacity-80">v{d.version}</span>
+                    </a>
+                  )
+                })}
+              </div>
             </div>
-            {!isAndroid() && (
-              <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><FiAlertTriangle className="mt-0.5 shrink-0" /> Este aparelho não é Android: o app de impressão só funciona no tablet ou celular Android.</p>
+            {!isAndroid() && !isWindows() && (
+              <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><FiAlertTriangle className="mt-0.5 shrink-0" /> O driver ZapCakes Print funciona em Android e Windows.</p>
             )}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-4 p-4 md:p-5">

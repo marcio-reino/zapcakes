@@ -29,6 +29,8 @@ export function saveReceiptSettings(s) {
   try { localStorage.setItem(RECEIPT_KEY, JSON.stringify(s)) } catch { /* sem armazenamento */ }
 }
 
+export const isWindows = () => /Windows/i.test(navigator.userAgent)
+
 // O app só existe no Android. Tablet Android no modo "site para computador" se apresenta como Linux,
 // então só descarta o que com certeza não é Android (Windows, Mac, iPhone/iPad, Chromebook).
 export const isAndroid = () => !/Windows|Macintosh|Mac OS X|iPhone|iPad|iPod|CrOS/i.test(navigator.userAgent)
@@ -163,6 +165,12 @@ function toBase64(bytes) {
   return btoa(s)
 }
 
+function printViaWindowsDriver(bytes) {
+  // ZapCakes Print para Windows: o link zapcakesprint: abre o driver instalado, que manda à impressora
+  // (na primeira vez o Chrome pergunta se pode abrir; marque "Sempre permitir")
+  window.location.href = `zapcakesprint:base64,${toBase64(bytes)}`
+}
+
 function printViaZapCakesPrint(bytes) {
   // App ZapCakes Print (Android): recebe os bytes ESC/POS e manda direto à impressora de rede configurada nele
   window.location.href = `intent:base64,${toBase64(bytes)}#Intent;scheme=zapcakesprint;package=com.zapcakes.print;end;`
@@ -171,7 +179,11 @@ function printViaZapCakesPrint(bytes) {
 // Imprime o cupom da venda. Devolve uma mensagem de erro (texto) ou null.
 export function printSale(sale, { prefs = readPrinterPrefs(), settings = readReceiptSettings() } = {}) {
   const lines = receiptLines(sale, settings, prefs.width)
-  if (!isAndroid()) return 'A impressão do cupom usa o app ZapCakes Print, que funciona só no tablet ou celular Android.'
+  if (isWindows()) {
+    printViaWindowsDriver(toEscPos(lines))
+    return null
+  }
+  if (!isAndroid()) return 'A impressão do cupom usa o driver ZapCakes Print, disponível para Android e Windows.'
   printViaZapCakesPrint(toEscPos(lines))
   return null
 }
