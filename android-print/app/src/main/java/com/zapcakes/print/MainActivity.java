@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.Insets;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -12,6 +14,8 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -43,8 +47,7 @@ public class MainActivity extends Activity {
         int pad = dp(20);
         root.setPadding(pad, pad, pad, pad);
 
-        root.addView(text("Ponte de impressão do PDV", 22, true, Color.BLACK));
-        root.addView(text("Recebe o cupom do PDV ZapCakes (Chrome) e manda direto para a impressora térmica da rede, sem janela de impressão.", 15, false, GRAY), spaced(6));
+        root.addView(text("Recebe o cupom do PDV ZapCakes (Chrome) e manda direto para a impressora térmica da rede, sem janela de impressão.", 15, false, GRAY));
 
         root.addView(text("Impressora", 17, true, Color.BLACK), spaced(24));
         hostField = field("IP da impressora (ex.: 192.168.0.250)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -83,7 +86,43 @@ public class MainActivity extends Activity {
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
-        setContentView(scroll);
+
+        // Cabeçalho verde próprio (sem a barra de título do sistema): no Android 15 o app desenha
+        // por baixo das barras do sistema, então o cabeçalho e o fim da tela respeitam essas medidas
+        TextView header = text("ZapCakes Print", 22, true, Color.WHITE);
+        header.setBackgroundColor(GREEN);
+        TextView subtitle = text("Ponte de impressão do PDV", 14, false, Color.parseColor("#DCFCE7"));
+        subtitle.setBackgroundColor(GREEN);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(Color.parseColor("#F9FAFB"));
+        page.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        page.addView(subtitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        final int side = dp(20);
+        header.setPadding(side, dp(14), side, 0);
+        subtitle.setPadding(side, dp(2), side, dp(14));
+        page.setOnApplyWindowInsetsListener((v, insets) -> {
+            int top;
+            int bottom;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+                top = bars.top;
+                bottom = bars.bottom;
+            } else {
+                top = insets.getSystemWindowInsetTop();
+                bottom = insets.getSystemWindowInsetBottom();
+            }
+            header.setPadding(side, top + dp(14), side, 0);
+            scroll.setPadding(0, 0, 0, bottom);
+            return insets;
+        });
+        setContentView(page);
+        getWindow().setStatusBarColor(GREEN);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && getWindow().getInsetsController() != null) {
+            // ícones da barra de status em branco sobre o verde
+            getWindow().getInsetsController().setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+        }
         showDeviceNetwork();
     }
 
