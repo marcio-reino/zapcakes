@@ -71,8 +71,8 @@ public class MainActivity extends Activity {
         soft.setCornerRadius(Ui.dp(this, 16));
         wizard.setBackground(soft);
         wizard.addView(Ui.text(this, "Impressora nova?", 18, true, Ui.GREEN_DARK));
-        wizard.addView(Ui.text(this, "O assistente liga a impressora de fábrica no Wi-Fi da loja, sem abrir a página dela.", 15, false, Ui.INK), Ui.spaced(this, 4));
-        Button start = Ui.primary(this, "Configurar impressora nova");
+        wizard.addView(Ui.text(this, "O assistente liga a impressora de fábrica no Wi-Fi da loja.", 15, false, Ui.INK), Ui.spaced(this, 4));
+        Button start = Ui.primary(this, "Configurar");
         start.setOnClickListener(v -> startActivity(new Intent(this, WizardActivity.class)));
         wizard.addView(start, Ui.spaced(this, 12));
         content.addView(wizard, Ui.spaced(this, 14));
