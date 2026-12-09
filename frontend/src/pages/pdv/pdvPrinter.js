@@ -27,7 +27,9 @@ export function saveReceiptSettings(s) {
   try { localStorage.setItem(RECEIPT_KEY, JSON.stringify(s)) } catch { /* sem armazenamento */ }
 }
 
-export const isAndroid = () => /Android/i.test(navigator.userAgent)
+// O RawBT só existe no Android. Tablet Android no modo "site para computador" se apresenta como Linux,
+// então só descarta o que com certeza não é Android (Windows, Mac, iPhone/iPad, Chromebook).
+export const isAndroid = () => !/Windows|Macintosh|Mac OS X|iPhone|iPad|iPod|CrOS/i.test(navigator.userAgent)
 
 // ---------------------------------------------------------------------------
 // Montagem das linhas
@@ -198,6 +200,7 @@ export function printSale(sale, { prefs = readPrinterPrefs(), settings = readRec
   const lines = receiptLines(sale, settings, prefs.width)
   if (prefs.method === 'rawbt') {
     if (!isAndroid()) return 'A impressão pelo RawBT só funciona no tablet ou celular Android. Neste aparelho, escolha "Impressão do navegador" nas Configurações.'
+    // Link de "abrir no app" (intent): o Android entrega os bytes ao RawBT
     printViaRawbt(toEscPos(lines))
     return null
   }
