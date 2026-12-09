@@ -110,7 +110,7 @@ function docMask(raw) {
 }
 
 // onSubmit({ payments, discount, customerDocument }) grava a venda e devolve { number }; se falhar, a janela continua aberta
-export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubmit, onFinish }) {
+export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubmit, onFinish, onPrint }) {
   const [discount, setDiscount] = useState(0)
   const [showDiscount, setShowDiscount] = useState(false)
   const [payments, setPayments] = useState([])
@@ -218,9 +218,16 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
           {done.offline && done.pendingOrder && (
             <p className="text-sm text-gray-600 dark:text-gray-300">O pedido da confeitaria será criado quando a venda for enviada.</p>
           )}
-          <button autoFocus onClick={() => onFinish(done)} className="mt-4 w-full md:w-auto md:px-10 py-3.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-lg font-semibold">
-            Nova venda <span className="opacity-70 text-sm">(Enter)</span>
-          </button>
+          <div className="mt-4 w-full flex flex-col-reverse md:flex-row md:justify-center gap-3">
+            {onPrint && (
+              <button onClick={onPrint} className="w-full md:w-auto md:px-8 py-3.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100 text-lg font-semibold">
+                Imprimir cupom
+              </button>
+            )}
+            <button autoFocus onClick={() => onFinish(done)} className="w-full md:w-auto md:px-10 py-3.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-lg font-semibold">
+              Nova venda <span className="opacity-70 text-sm">(Enter)</span>
+            </button>
+          </div>
         </div>
       </PdvModal>
     )

@@ -14,6 +14,7 @@ import { PAYMENT_METHODS, brl, kg, round2, parseScaleLabel, categoryColor, match
 import { PaymentModal, WeightModal, CashMoveModal, METHOD_ICONS } from './PdvModals.jsx'
 import { CameraOverlay } from './PdvCamera.jsx'
 import { buildIndex } from './pdvVision.js'
+import { printSale, readPrinterPrefs, saveReceiptSettings } from './pdvPrinter.js'
 import { OpenCashScreen, CloseCashScreen } from './PdvCashScreens.jsx'
 import { PdvProductForm } from './PdvProductForm.jsx'
 import { PdvInvoiceImport } from './PdvInvoiceImport.jsx'
@@ -366,6 +367,30 @@ export default function Pdv() {
     setModal({ type: 'payment', method, clientId: newClientId() })
   }
 
+  // Cupom: textos da conta (guardados no aparelho para imprimir sem internet)
+  useEffect(() => {
+    api.get('/pdv/settings').then(({ data }) => saveReceiptSettings(data)).catch(() => { /* fica o que está guardado */ })
+  }, [])
+  const lastReceiptRef = useRef(null)
+  function printReceipt(sale) {
+    if (!sale) return
+    try {
+      const err = printSale(sale)
+      if (err) toast.error(err)
+    } catch {
+      toast.error('Não foi possível imprimir o cupom')
+    }
+  }
+  // Cupom de uma venda já gravada (movimentação do caixa)
+  function receiptFromSaved(s, registerName, operatorName) {
+    return {
+      number: s.number, soldAt: s.soldAt, registerName, operatorName,
+      items: s.items.map((i) => ({ name: i.name, qty: i.quantity, soldBy: i.soldBy, price: i.unitPrice, total: i.total })),
+      subtotal: s.subtotal, discount: s.discount, total: s.total, payments: s.payments, change: s.change,
+      customerDocument: s.customerDocument, order: s.order ? { number: s.order.number, customerName: s.order.customerName } : null,
+    }
+  }
+
   // Grava a venda no servidor (chamado pela janela de pagamento)
   async function submitSale({ payments, discount, customerDocument }) {
     const order = modal.order
@@ -389,12 +414,26 @@ export default function Pdv() {
       }
       return { offline: true, pendingOrder: !!order }
     }
-    if (!navigator.onLine) return keepOffline()
+    // Cupom da venda (impresso sozinho se estiver ligado nas Configurações; senão pelo botão "Imprimir cupom")
+    const subtotal = round2(cart.reduce((t, i) => t + i.total, 0))
+    const paid = round2(payments.reduce((t, p) => t + p.amount, 0))
+    const receipt = (result) => {
+      lastReceiptRef.current = {
+        number: result?.number, soldAt: payload.soldAt, offline: !!result?.offline,
+        registerName: session.register?.name, operatorName: session.operatorName,
+        items: cart.map((i) => ({ name: i.name, qty: i.qty, soldBy: i.soldBy, price: i.price, total: i.total })),
+        subtotal, discount, total, payments, change: round2(Math.max(0, paid - total)), customerDocument,
+        order: result?.order ? { number: result.order.number, customerName: result.order.customerName } : null,
+      }
+      if (readPrinterPrefs().auto) printReceipt(lastReceiptRef.current)
+      return result
+    }
+    if (!navigator.onLine) return receipt(keepOffline())
     try {
       const { data } = await api.post('/pdv/sales', payload)
-      return data
+      return receipt(data)
     } catch (err) {
-      if (!err.response || err.response.status >= 500) return keepOffline() // sem resposta: guarda e envia depois
+      if (!err.response || err.response.status >= 500) return receipt(keepOffline()) // sem resposta: guarda e envia depois
       toast.error(err.response.data?.error || 'Não foi possível gravar a venda')
       if (err.response.status === 409) loadSession()
       throw err
@@ -891,7 +930,7 @@ export default function Pdv() {
         />
       )}
       {modal?.type === 'payment' && (
-        <PaymentModal subtotal={subtotal} initialMethod={modal.method} onClose={closeModal} onSubmit={submitSale} onFinish={finishSale} />
+        <PaymentModal subtotal={subtotal} initialMethod={modal.method} onClose={closeModal} onSubmit={submitSale} onFinish={finishSale} onPrint={() => printReceipt(lastReceiptRef.current)} />
       )}
       {modal?.type === 'weight' && (
         <WeightModal
@@ -967,6 +1006,7 @@ export default function Pdv() {
           <SalesPanel
             sessionId={sid}
             title={modal.title}
+            onPrint={(sale) => printReceipt(receiptFromSaved(sale, modal.title || session?.register?.name, mine ? session?.operatorName : null))}
             queue={mine ? sync.queue : []}
             onDiscard={sync.discard}
             onClose={() => (modal.back ? setModal(modal.back) : closeModal())}

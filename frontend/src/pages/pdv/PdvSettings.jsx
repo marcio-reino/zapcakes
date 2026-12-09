@@ -1,9 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import toast from 'react-hot-toast'
 import {
-  FiX, FiShield, FiSmartphone, FiFileText, FiUpload, FiEye, FiEyeOff, FiCheckCircle, FiAlertTriangle, FiLock, FiTrash2, FiDownload,
+  FiX, FiShield, FiSmartphone, FiFileText, FiUpload, FiEye, FiEyeOff, FiCheckCircle, FiAlertTriangle, FiLock, FiTrash2, FiDownload, FiPrinter,
 } from 'react-icons/fi'
 import api from '../../services/api.js'
+import {
+  readPrinterPrefs, savePrinterPrefs, readReceiptSettings, saveReceiptSettings, receiptLines, printSale, sampleSale, isAndroid,
+} from './pdvPrinter.js'
 
 // Central de configurações do PDV: menu lateral (mesmo estilo do painel) + conteúdo de cada seção.
 // `soon` = item visível mas desativado, com o aviso ao lado.
@@ -11,6 +14,7 @@ import api from '../../services/api.js'
 const SECTIONS = [
   { id: 'certificate', label: 'Certificado digital', icon: FiShield, soon: 'desativado' },
   { id: 'app', label: 'Aplicativo', icon: FiSmartphone },
+  { id: 'printer', label: 'Impressora e cupom', icon: FiPrinter },
   { id: 'nfce', label: 'Cupom fiscal (NFC-e)', icon: FiFileText, soon: 'em breve' },
 ]
 const FIRST_SECTION = SECTIONS.find((s) => !s.soon).id
@@ -68,6 +72,7 @@ export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall, vk
           </header>
           <div className="flex-1 min-h-0 overflow-y-auto px-5 md:px-8 pb-8">
             {section === 'certificate' && <CertificateSection />}
+            {section === 'printer' && <PrinterSection />}
             {section === 'app' && <AppSection app={app} dark={dark} onToggleTheme={onToggleTheme} onInstall={onInstall} vkEnabled={vkEnabled} onToggleVk={onToggleVk} scale={scale} scales={scales} onScale={onScale} />}
           </div>
         </main>
@@ -313,6 +318,183 @@ function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk
             <span className={`absolute top-0.5 left-0.5 w-6 h-6 bg-white rounded-full shadow transition-transform ${vkEnabled ? 'translate-x-5' : ''}`} />
           </button>
         </div>
+      </div>
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Impressora (deste aparelho) e textos do cupom (da conta)
+// ---------------------------------------------------------------------------
+const METHODS = [
+  {
+    id: 'rawbt',
+    label: 'App RawBT (tablet Android)',
+    hint: 'Sai direto na impressora térmica, sem janela de impressão. Instale o RawBT pela Play Store e cadastre a impressora nele: Rede (TCP/IP), IP da impressora (ex.: 192.168.0.250), porta 9100.',
+  },
+  {
+    id: 'browser',
+    label: 'Impressão do navegador',
+    hint: 'Abre a janela de impressão do aparelho. Use com uma impressora instalada no Windows ou no Android.',
+  },
+]
+const WIDTHS = [[48, '80 mm'], [32, '58 mm']]
+
+function Switch({ checked, onChange, label }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
+      className={`relative shrink-0 w-12 h-7 rounded-full transition-colors ${checked ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-600'}`}>
+      <span className={`absolute top-0.5 left-0.5 w-6 h-6 bg-white rounded-full shadow transition-transform ${checked ? 'translate-x-5' : ''}`} />
+    </button>
+  )
+}
+
+function PrinterSection() {
+  const [prefs, setPrefs] = useState(readPrinterPrefs)
+  const [form, setForm] = useState(null) // { companyName, receiptHeader, receiptFooter: [3] }
+  const [saved, setSaved] = useState(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    api.get('/pdv/settings')
+      .then(({ data }) => { setForm(data); setSaved(data); saveReceiptSettings(data) })
+      .catch(() => {
+        const local = readReceiptSettings()
+        setForm(local)
+        setSaved(local)
+        toast.error('Sem conexão: mostrando os textos guardados neste aparelho')
+      })
+  }, [])
+
+  const update = (patch) => {
+    const next = { ...prefs, ...patch }
+    setPrefs(next)
+    savePrinterPrefs(next)
+  }
+  const setFooter = (i, v) => setForm((f) => ({ ...f, receiptFooter: f.receiptFooter.map((x, j) => (j === i ? v : x)) }))
+  const dirty = form && saved && (form.receiptHeader !== saved.receiptHeader || form.receiptFooter.some((x, i) => x !== saved.receiptFooter[i]))
+
+  async function save() {
+    setSaving(true)
+    try {
+      const { data } = await api.put('/pdv/settings', { receiptHeader: form.receiptHeader, receiptFooter: form.receiptFooter })
+      setForm(data)
+      setSaved(data)
+      saveReceiptSettings(data)
+      toast.success('Textos do cupom salvos')
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Não foi possível salvar')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function test() {
+    const err = printSale(sampleSale(), { prefs, settings: form || readReceiptSettings() })
+    if (err) toast.error(err)
+    else if (prefs.method === 'rawbt') toast.success('Cupom de teste enviado ao RawBT')
+  }
+
+  const input = 'w-full px-4 py-3 md:py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-base md:text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-green-600'
+  const label = 'block text-base lg:text-sm font-medium text-gray-700 dark:text-gray-300 mb-1'
+  const preview = form ? receiptLines(sampleSale(), form, prefs.width) : []
+
+  return (
+    <section className="space-y-8 max-w-4xl">
+      <div>
+        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Impressora e cupom</h2>
+        <p className="mt-1 text-base md:text-sm text-gray-600 dark:text-gray-300">Cupom da venda na impressora térmica. Não é documento fiscal.</p>
+      </div>
+
+      {/* Neste aparelho */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">Neste aparelho</h3>
+        <div className="rounded-xl border-2 border-gray-200 dark:border-gray-700 divide-y divide-gray-200 dark:divide-gray-700">
+          <div className="flex items-center justify-between gap-4 p-4 md:p-5">
+            <div>
+              <p className="font-semibold text-gray-900 dark:text-white">Imprimir o cupom ao finalizar a venda</p>
+              <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Desligado, o cupom só sai pelo botão "Imprimir cupom" no fim da venda ou na movimentação do caixa.</p>
+            </div>
+            <Switch checked={prefs.auto} onChange={(v) => update({ auto: v })} label="Imprimir o cupom ao finalizar a venda" />
+          </div>
+          <div className="p-4 md:p-5 space-y-2">
+            <p className="font-semibold text-gray-900 dark:text-white">Como imprimir</p>
+            <div className="grid gap-2" role="radiogroup" aria-label="Como imprimir">
+              {METHODS.map((m) => (
+                <button key={m.id} type="button" role="radio" aria-checked={prefs.method === m.id} onClick={() => update({ method: m.id })}
+                  className={`text-left rounded-lg border-2 p-3 ${prefs.method === m.id ? 'border-green-600 bg-green-50 dark:bg-green-900/30' : 'border-gray-200 dark:border-gray-700 hover:border-green-400'}`}>
+                  <span className="block font-semibold text-gray-900 dark:text-white">{m.label}</span>
+                  <span className="block text-sm md:text-xs text-gray-600 dark:text-gray-300 mt-0.5">{m.hint}</span>
+                </button>
+              ))}
+            </div>
+            {prefs.method === 'rawbt' && !isAndroid() && (
+              <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><FiAlertTriangle className="mt-0.5 shrink-0" /> Este aparelho não é Android: o RawBT só funciona no tablet ou celular Android.</p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-4 p-4 md:p-5">
+            <div>
+              <p className="font-semibold text-gray-900 dark:text-white">Largura do papel</p>
+              <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">A maioria das térmicas de balcão usa 80 mm.</p>
+            </div>
+            <div className="flex gap-2" role="radiogroup" aria-label="Largura do papel">
+              {WIDTHS.map(([w, text]) => (
+                <button key={w} type="button" role="radio" aria-checked={prefs.width === w} onClick={() => update({ width: w })}
+                  className={`px-4 py-2.5 rounded-lg border-2 font-semibold ${prefs.width === w ? 'border-green-600 bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200'}`}>
+                  {text}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-4 p-4 md:p-5">
+            <p className="text-sm text-gray-600 dark:text-gray-300">Confira se a impressora está ligada e configurada.</p>
+            <button type="button" onClick={test} className="shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gray-900 dark:bg-gray-100 dark:text-gray-900 text-white font-semibold">
+              <FiPrinter /> Imprimir teste
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Textos do cupom */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">Textos do cupom · todos os aparelhos</h3>
+        {!form ? <p className="text-gray-500">Carregando…</p> : (
+          <div className="grid lg:grid-cols-[1fr_auto] gap-6 items-start">
+            <div className="space-y-4">
+              <div>
+                <span className={label}>Cabeçalho</span>
+                <p className="px-4 py-3 md:py-2.5 rounded-lg bg-gray-100 dark:bg-gray-800 font-bold text-gray-900 dark:text-white">{form.companyName || 'Nome da empresa'}</p>
+                <p className="mt-1 text-sm md:text-xs text-gray-500 dark:text-gray-400">É sempre o nome da empresa (cadastro da Empresa no painel).</p>
+              </div>
+              <div>
+                <label htmlFor="rc-header" className={label}>Linha abaixo do nome</label>
+                <input id="rc-header" value={form.receiptHeader} onChange={(e) => setForm({ ...form, receiptHeader: e.target.value })} maxLength={48} className={input} placeholder="Ex.: Rua das Flores, 123 · (21) 99999-0000" />
+              </div>
+              {[0, 1, 2].map((i) => (
+                <div key={i}>
+                  <label htmlFor={`rc-footer-${i}`} className={label}>Rodapé · linha {i + 1}</label>
+                  <input id={`rc-footer-${i}`} value={form.receiptFooter[i]} onChange={(e) => setFooter(i, e.target.value)} maxLength={48} className={input}
+                    placeholder={['Ex.: Obrigado pela preferência!', 'Ex.: Encomendas pelo WhatsApp (21) 99999-0000', 'Ex.: Siga @minhaconfeitaria'][i]} />
+                </div>
+              ))}
+              <div className="flex justify-end">
+                <button type="button" onClick={save} disabled={saving || !dirty} className="px-6 py-3 md:py-2.5 rounded-lg bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">
+                  {saving ? 'Salvando…' : 'Salvar textos do cupom'}
+                </button>
+              </div>
+            </div>
+
+            {/* Prévia do cupom */}
+            <div className="justify-self-center">
+              <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">Prévia</p>
+              <div className="bg-white text-black shadow-md ring-1 ring-black/10 rounded-sm px-3 py-4 font-mono text-[11px] leading-snug whitespace-pre" aria-label="Prévia do cupom">
+                {preview.map((l, i) => (
+                  <div key={i} className={`${l.align === 'center' ? 'text-center' : ''} ${l.bold ? 'font-bold' : ''} ${l.big ? 'text-[15px]' : ''} ${l.small ? 'text-[9px]' : ''}`}>{l.text || ' '}</div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   )

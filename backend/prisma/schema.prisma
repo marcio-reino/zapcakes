@@ -51,6 +51,7 @@ model User {
   pdvOperators          PdvOperator[]
   pdvLogs               PdvLog[]
   productVisionImages   ProductVisionImage[]
+  pdvSettings           PdvSettings?
   cashSessions          CashSession[]
   sales                 Sale[]
   certificate           DigitalCertificate?
@@ -1148,4 +1149,19 @@ model ProductVisionImage {
   @@index([userId])
   @@index([productId])
   @@map("product_vision_images")
+}
+
+// Configurações do PDV da conta (iguais em todos os aparelhos): textos do cupom
+model PdvSettings {
+  id             Int      @id @default(autoincrement())
+  userId         Int      @unique @map("user_id")
+  receiptHeader  String?  @map("receipt_header") @db.VarChar(60) // linha abaixo do nome da empresa
+  receiptFooter1 String?  @map("receipt_footer1") @db.VarChar(60)
+  receiptFooter2 String?  @map("receipt_footer2") @db.VarChar(60)
+  receiptFooter3 String?  @map("receipt_footer3") @db.VarChar(60)
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("pdv_settings")
 }

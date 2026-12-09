@@ -8,6 +8,7 @@ import { PdvOperatorController } from '../controllers/pdv-operator.controller.js
 import { PdvRegisterController } from '../controllers/pdv-register.controller.js'
 import { PdvLogController } from '../controllers/pdv-log.controller.js'
 import { PdvVisionController } from '../controllers/pdv-vision.controller.js'
+import { PdvSettingsController } from '../controllers/pdv-settings.controller.js'
 
 export async function pdvRoutes(app) {
   const controller = new PdvController()
@@ -20,6 +21,7 @@ export async function pdvRoutes(app) {
   const registers = new PdvRegisterController()
   const logs = new PdvLogController()
   const vision = new PdvVisionController()
+  const settings = new PdvSettingsController()
 
   app.addHook('onRequest', app.authenticate)
 
@@ -33,6 +35,10 @@ export async function pdvRoutes(app) {
   app.get('/products/:id/vision', vision.list)
   app.post('/products/:id/vision', vision.add)
   app.delete('/vision/:id', vision.remove)
+
+  // Configurações do PDV da conta (textos do cupom)
+  app.get('/settings', settings.get)
+  app.put('/settings', settings.update)
 
   // Log do PDV (tudo o que foi feito, com data e hora)
   app.get('/logs', logs.list)

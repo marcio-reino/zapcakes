@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
-import { FiX, FiChevronDown, FiChevronUp, FiSlash, FiArrowUpCircle, FiArrowDownCircle } from 'react-icons/fi'
+import { FiX, FiChevronDown, FiChevronUp, FiSlash, FiArrowUpCircle, FiArrowDownCircle, FiPrinter } from 'react-icons/fi'
 import api from '../../services/api.js'
 import { PAYMENT_METHODS, brl, kg } from './pdvUtils.js'
 
@@ -9,7 +9,7 @@ const methodName = (id) => PAYMENT_METHODS.find((m) => m.id === id)?.short || id
 
 // Movimentação do caixa: vendas (com detalhe dos itens e cancelamento com motivo), sangrias e suprimentos,
 // todos juntos por horário, do mais recente para o mais antigo
-export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChanged, title }) {
+export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChanged, title, onPrint }) {
   const [sales, setSales] = useState(null)
   const [movements, setMovements] = useState([])
   const [open, setOpen] = useState(null)
@@ -169,7 +169,8 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
                         <button disabled={busy} onClick={cancel} className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-semibold">Cancelar venda</button>
                       </div>
                     ) : (
-                      <div className="flex justify-end">
+                      <div className="flex justify-end gap-2">
+                        {onPrint && <button onClick={() => onPrint(s)} className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-800 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100 font-semibold"><FiPrinter size={16} /> Imprimir</button>}
                         <button onClick={() => setCancelling({ id: s.id, reason: '' })} className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold shadow-sm"><FiSlash size={16} /> Cancelar</button>
                       </div>
                     )}
