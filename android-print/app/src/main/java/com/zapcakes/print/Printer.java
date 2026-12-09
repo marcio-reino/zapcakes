@@ -60,10 +60,10 @@ final class Printer {
     // ---------------------------------------------------------------- envio
 
     /** Manda os bytes para a impressora. Tenta 2 vezes (a impressora Wi-Fi às vezes demora a aceitar). */
-    static void send(String host, int port, byte[] data) throws IOException {
+    static void send(Context c, String host, int port, byte[] data) throws IOException {
         IOException last = null;
         for (int attempt = 0; attempt < 2; attempt++) {
-            try (Socket socket = new Socket()) {
+            try (Socket socket = newSocket(c)) {
                 socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
                 socket.setSoTimeout(CONNECT_TIMEOUT_MS);
                 OutputStream out = socket.getOutputStream();
@@ -85,23 +85,31 @@ final class Printer {
         String base = subnetBase(c);
         List<String> found = Collections.synchronizedList(new ArrayList<>());
         if (base == null) return found;
-        ExecutorService pool = Executors.newFixedThreadPool(48);
+        // O módulo Wi-Fi da impressora demora a responder quando está ocioso: 1,5 s por endereço (em paralelo)
+        // e uma segunda volta mais longa para a impressora já salva, que é a mais provável
+        ExecutorService pool = Executors.newFixedThreadPool(64);
         for (int i = 1; i <= 254; i++) {
             final String ip = base + i;
             pool.execute(() -> {
-                try (Socket s = new Socket()) {
-                    s.connect(new InetSocketAddress(ip, DEFAULT_PORT), 600);
-                    found.add(ip);
-                } catch (IOException ignored) {
-                    // nada nesse endereço
-                }
+                if (answers(c, ip, 1500)) found.add(ip);
             });
         }
         pool.shutdown();
-        try { pool.awaitTermination(20, TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+        try { pool.awaitTermination(30, TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+        String saved = host(c);
+        if (!saved.isEmpty() && saved.startsWith(base) && !found.contains(saved) && answers(c, saved, 4000)) found.add(saved);
         List<String> sorted = new ArrayList<>(found);
         sorted.sort((a, b) -> Integer.compare(lastOctet(a), lastOctet(b)));
         return sorted;
+    }
+
+    static boolean answers(Context c, String ip, int timeoutMs) {
+        try (Socket s = newSocket(c)) {
+            s.connect(new InetSocketAddress(ip, DEFAULT_PORT), timeoutMs);
+            return true;
+        } catch (IOException e) {
+            return false; // nada nesse endereço
+        }
     }
 
     /** "192.168.0." a partir do IP do aparelho na rede atual, ou null sem rede. */
@@ -111,10 +119,31 @@ final class Printer {
         return ip.substring(0, ip.lastIndexOf('.') + 1);
     }
 
+    /** Rede Wi-Fi do aparelho (a da impressora), mesmo que os dados móveis estejam como rede principal. */
+    static Network wifiNetwork(Context c) {
+        ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return null;
+        Network any = null;
+        for (Network n : cm.getAllNetworks()) {
+            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+            if (caps == null || !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) continue;
+            if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) return n; // Wi-Fi da loja
+            if (any == null) any = n;
+        }
+        return any;
+    }
+
+    /** Socket que sai pelo Wi-Fi (sem Wi-Fi, pela rede padrão). */
+    static Socket newSocket(Context c) throws IOException {
+        Network wifi = wifiNetwork(c);
+        return wifi != null ? wifi.getSocketFactory().createSocket() : new Socket();
+    }
+
     static String deviceIp(Context c) {
         ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm == null) return null;
-        Network net = cm.getActiveNetwork();
+        Network net = wifiNetwork(c);
+        if (net == null) net = cm.getActiveNetwork();
         LinkProperties lp = net == null ? null : cm.getLinkProperties(net);
         if (lp == null) return null;
         for (LinkAddress la : lp.getLinkAddresses()) {

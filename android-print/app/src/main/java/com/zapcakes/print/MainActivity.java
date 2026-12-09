@@ -120,12 +120,7 @@ public class MainActivity extends Activity {
         statusDot.setTextColor(Ui.LINE);
         new Thread(() -> {
             boolean ok;
-            try (Socket s = new Socket()) {
-                s.connect(new InetSocketAddress(host, port), 2500);
-                ok = true;
-            } catch (IOException e) {
-                ok = false;
-            }
+            ok = Printer.answers(this, host, 3000);
             final boolean online = ok;
             main.post(() -> {
                 statusDot.setTextColor(online ? Ui.GREEN : Ui.RED);
@@ -154,7 +149,7 @@ public class MainActivity extends Activity {
         show("Imprimindo teste em " + host + "…");
         new Thread(() -> {
             try {
-                Printer.send(host, port, Printer.testReceipt(host, port));
+                Printer.send(this, host, port, Printer.testReceipt(host, port));
                 main.post(() -> { message.setTextColor(Ui.GREEN_DARK); show("Teste enviado. Confira o papel."); });
             } catch (Exception e) {
                 main.post(() -> { message.setTextColor(Ui.RED); show("Não imprimiu: " + PrintActivity.reason(e)); });

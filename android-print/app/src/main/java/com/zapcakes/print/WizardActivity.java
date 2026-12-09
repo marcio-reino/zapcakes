@@ -458,19 +458,14 @@ public class WizardActivity extends Activity {
             long until = System.currentTimeMillis() + 90_000;
             boolean found = false;
             while (!destroyed && System.currentTimeMillis() < until) {
-                try (Socket s = new Socket()) {
-                    s.connect(new InetSocketAddress(printerIp, Printer.DEFAULT_PORT), 2000);
-                    found = true;
-                    break;
-                } catch (IOException e) {
-                    try { Thread.sleep(2500); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
-                }
+                if (Printer.answers(this, printerIp, 2500)) { found = true; break; }
+                try { Thread.sleep(2500); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
             }
             if (destroyed) return;
             if (!found) { main.post(this::stepNotFound); return; }
             Printer.save(this, printerIp, Printer.DEFAULT_PORT);
             String testErr = null;
-            try { Printer.send(printerIp, Printer.DEFAULT_PORT, Printer.testReceipt(printerIp, Printer.DEFAULT_PORT)); }
+            try { Printer.send(this, printerIp, Printer.DEFAULT_PORT, Printer.testReceipt(printerIp, Printer.DEFAULT_PORT)); }
             catch (Exception e) { testErr = PrintActivity.reason(e); }
             final String err = testErr;
             main.post(() -> { if (!destroyed) stepDone(err); });

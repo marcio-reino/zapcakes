@@ -40,7 +40,7 @@ public class PrintActivity extends Activity {
         final int port = Printer.port(app);
         new Thread(() -> {
             try {
-                Printer.send(host, port, data);
+                Printer.send(app, host, port, data);
                 toast(app, "Cupom impresso");
             } catch (Exception e) {
                 toast(app, "Não foi possível imprimir em " + host + ": " + reason(e));
