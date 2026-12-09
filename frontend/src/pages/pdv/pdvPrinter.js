@@ -1,8 +1,7 @@
 // Cupom do PDV na impressora térmica.
-// O cupom é montado aqui como linhas (texto, alinhamento, negrito, grande) e vira:
-//  - ESC/POS (bytes da térmica, com acentos em PC860 e corte), mandado pelo app RawBT no tablet Android
-//    (o RawBT entrega na impressora Wi-Fi/Bluetooth/USB configurada nele, sem janela de impressão); ou
-//  - HTML de 80/58 mm para a impressão do navegador (qualquer impressora instalada no aparelho).
+// O cupom é montado aqui como linhas (texto, alinhamento, negrito, grande) e vira ESC/POS (bytes da térmica,
+// com acentos em PC860 e corte), mandado pelo app ZapCakes Print no tablet Android, que entrega na impressora
+// de rede configurada nele, sem janela de impressão.
 import { PAYMENT_METHODS } from './pdvUtils.js'
 
 // ---------------------------------------------------------------------------
@@ -10,10 +9,13 @@ import { PAYMENT_METHODS } from './pdvUtils.js'
 // ---------------------------------------------------------------------------
 const PREFS_KEY = 'pdv.printer'
 const RECEIPT_KEY = 'pdv.receipt'
-export const DEFAULT_PREFS = { auto: false, method: 'zapcakes', width: 48 }
+export const DEFAULT_PREFS = { auto: false, width: 48 }
 
 export function readPrinterPrefs() {
-  try { return { ...DEFAULT_PREFS, ...(JSON.parse(localStorage.getItem(PREFS_KEY)) || {}) } } catch { return { ...DEFAULT_PREFS } }
+  let prefs
+  try { prefs = { ...DEFAULT_PREFS, ...(JSON.parse(localStorage.getItem(PREFS_KEY)) || {}) } } catch { prefs = { ...DEFAULT_PREFS } }
+  delete prefs.method // RawBT e impressão do navegador saíram: só o app ZapCakes Print
+  return prefs
 }
 export function savePrinterPrefs(prefs) {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch { /* sem armazenamento */ }
@@ -27,7 +29,7 @@ export function saveReceiptSettings(s) {
   try { localStorage.setItem(RECEIPT_KEY, JSON.stringify(s)) } catch { /* sem armazenamento */ }
 }
 
-// O RawBT só existe no Android. Tablet Android no modo "site para computador" se apresenta como Linux,
+// O app só existe no Android. Tablet Android no modo "site para computador" se apresenta como Linux,
 // então só descarta o que com certeza não é Android (Windows, Mac, iPhone/iPad, Chromebook).
 export const isAndroid = () => !/Windows|Macintosh|Mac OS X|iPhone|iPad|iPod|CrOS/i.test(navigator.userAgent)
 
@@ -153,23 +155,6 @@ export function toEscPos(lines) {
 }
 
 // ---------------------------------------------------------------------------
-// HTML (impressão do navegador)
-// ---------------------------------------------------------------------------
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-const rowsHtml = (lines) => lines.map((l) => `<div class="${[l.align === 'center' ? 'c' : '', l.bold ? 'b' : '', l.big ? 'g' : '', l.small ? 's' : ''].join(' ')}">${esc(l.text) || '&nbsp;'}</div>`).join('')
-
-export function toHtml(lines, width = 48) {
-  const mm = width <= 32 ? 58 : 80
-  const rows = rowsHtml(lines)
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Cupom</title><style>
-@page { size: ${mm}mm auto; margin: 0 }
-html, body { margin: 0; padding: 0; background: #fff; color: #000 }
-body { width: ${mm - 6}mm; padding: 2mm 3mm; font: 12px/1.35 'Courier New', monospace; white-space: pre }
-.c { text-align: center } .b { font-weight: bold } .g { font-size: 18px; line-height: 1.3 } .s { font-size: 10px }
-</style></head><body>${rows}</body></html>`
-}
-
-// ---------------------------------------------------------------------------
 // Envio
 // ---------------------------------------------------------------------------
 function toBase64(bytes) {
@@ -183,56 +168,11 @@ function printViaZapCakesPrint(bytes) {
   window.location.href = `intent:base64,${toBase64(bytes)}#Intent;scheme=zapcakesprint;package=com.zapcakes.print;end;`
 }
 
-function printViaRawbt(bytes) {
-  // App RawBT (Android): recebe os bytes ESC/POS e entrega na impressora configurada nele
-  window.location.href = `intent:base64,${toBase64(bytes)}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;`
-}
-
-// Impressão do navegador: o cupom entra na própria página só na hora de imprimir (o resto some no papel).
-// Não usa quadro escondido (iframe): o Chrome do Android ignora o pedido de impressão vindo dele.
-function printViaBrowser(lines, width) {
-  const mm = width <= 32 ? 58 : 80
-  document.getElementById('pdv-print-area')?.remove()
-  document.getElementById('pdv-print-style')?.remove()
-  const style = document.createElement('style')
-  style.id = 'pdv-print-style'
-  style.textContent = `
-@media screen { #pdv-print-area { display: none !important } }
-@media print {
-  @page { size: ${mm}mm auto; margin: 0 }
-  html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; height: auto !important; overflow: visible !important }
-  body > *:not(#pdv-print-area) { display: none !important }
-  #pdv-print-area { display: block !important; width: ${mm - 6}mm; padding: 2mm 3mm; color: #000; background: #fff;
-    font: 12px/1.35 'Courier New', monospace; white-space: pre }
-  #pdv-print-area .c { text-align: center } #pdv-print-area .b { font-weight: bold }
-  #pdv-print-area .g { font-size: 18px; line-height: 1.3 } #pdv-print-area .s { font-size: 10px }
-}`
-  const area = document.createElement('div')
-  area.id = 'pdv-print-area'
-  area.setAttribute('aria-hidden', 'true')
-  area.innerHTML = rowsHtml(lines)
-  document.head.appendChild(style)
-  document.body.appendChild(area)
-  window.print()
-  // Some depois (no Android a janela de impressão continua aberta depois que print() volta)
-  setTimeout(() => { area.remove(); style.remove() }, 120000)
-}
-
 // Imprime o cupom da venda. Devolve uma mensagem de erro (texto) ou null.
 export function printSale(sale, { prefs = readPrinterPrefs(), settings = readReceiptSettings() } = {}) {
   const lines = receiptLines(sale, settings, prefs.width)
-  if (prefs.method === 'zapcakes') {
-    if (!isAndroid()) return 'O app ZapCakes Print só funciona no tablet ou celular Android. Neste aparelho, escolha "Impressão do navegador" nas Configurações.'
-    printViaZapCakesPrint(toEscPos(lines))
-    return null
-  }
-  if (prefs.method === 'rawbt') {
-    if (!isAndroid()) return 'A impressão pelo RawBT só funciona no tablet ou celular Android. Neste aparelho, escolha "Impressão do navegador" nas Configurações.'
-    // Link de "abrir no app" (intent): o Android entrega os bytes ao RawBT
-    printViaRawbt(toEscPos(lines))
-    return null
-  }
-  printViaBrowser(lines, prefs.width)
+  if (!isAndroid()) return 'A impressão do cupom usa o app ZapCakes Print, que funciona só no tablet ou celular Android.'
+  printViaZapCakesPrint(toEscPos(lines))
   return null
 }
 

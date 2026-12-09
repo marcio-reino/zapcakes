@@ -326,23 +326,6 @@ function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk
 // ---------------------------------------------------------------------------
 // Impressora (deste aparelho) e textos do cupom (da conta)
 // ---------------------------------------------------------------------------
-const METHODS = [
-  {
-    id: 'zapcakes',
-    label: 'App ZapCakes Print (tablet Android)',
-    hint: 'Recomendado. Sai direto na impressora térmica da rede, sem janela. Instale o app ZapCakes Print no tablet, toque em "Procurar impressoras" e escolha a impressora.',
-  },
-  {
-    id: 'rawbt',
-    label: 'App RawBT (tablet Android)',
-    hint: 'Sai direto na impressora térmica, sem janela de impressão. Instale o RawBT pela Play Store e cadastre a impressora nele: Rede (TCP/IP), IP da impressora (ex.: 192.168.0.250), porta 9100.',
-  },
-  {
-    id: 'browser',
-    label: 'Impressão do navegador',
-    hint: 'Abre a janela de impressão do aparelho. Use com uma impressora instalada no Windows ou no Android.',
-  },
-]
 const WIDTHS = [[48, '80 mm'], [32, '58 mm']]
 
 function Switch({ checked, onChange, label }) {
@@ -397,8 +380,7 @@ function PrinterSection() {
   function test() {
     const err = printSale(sampleSale(), { prefs, settings: form || readReceiptSettings() })
     if (err) toast.error(err)
-    else if (prefs.method === 'rawbt') toast.success('Cupom de teste enviado ao RawBT')
-    else if (prefs.method === 'zapcakes') toast.success('Cupom de teste enviado ao ZapCakes Print')
+    else toast.success('Cupom de teste enviado ao ZapCakes Print')
   }
 
   const input = 'w-full px-4 py-3 md:py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-base md:text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-green-600'
@@ -424,17 +406,12 @@ function PrinterSection() {
             <Switch checked={prefs.auto} onChange={(v) => update({ auto: v })} label="Imprimir o cupom ao finalizar a venda" />
           </div>
           <div className="p-4 md:p-5 space-y-2">
-            <p className="font-semibold text-gray-900 dark:text-white">Como imprimir</p>
-            <div className="grid gap-2" role="radiogroup" aria-label="Como imprimir">
-              {METHODS.map((m) => (
-                <button key={m.id} type="button" role="radio" aria-checked={prefs.method === m.id} onClick={() => update({ method: m.id })}
-                  className={`text-left rounded-lg border-2 p-3 ${prefs.method === m.id ? 'border-green-600 bg-green-50 dark:bg-green-900/30' : 'border-gray-200 dark:border-gray-700 hover:border-green-400'}`}>
-                  <span className="block font-semibold text-gray-900 dark:text-white">{m.label}</span>
-                  <span className="block text-sm md:text-xs text-gray-600 dark:text-gray-300 mt-0.5">{m.hint}</span>
-                </button>
-              ))}
-            </div>
-            {prefs.method !== 'browser' && !isAndroid() && (
+            <p className="font-semibold text-gray-900 dark:text-white">Impressão pelo app ZapCakes Print</p>
+            <p className="text-sm md:text-xs text-gray-600 dark:text-gray-300">
+              O cupom sai direto na impressora térmica da rede, sem janela. No tablet Android, instale o app <b>ZapCakes Print</b>,
+              toque em "Procurar impressoras" e escolha a impressora. Na primeira impressão, se o Android perguntar, escolha ZapCakes Print e "Sempre".
+            </p>
+            {!isAndroid() && (
               <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><FiAlertTriangle className="mt-0.5 shrink-0" /> Este aparelho não é Android: o app de impressão só funciona no tablet ou celular Android.</p>
             )}
           </div>
