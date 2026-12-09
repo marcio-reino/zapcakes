@@ -156,9 +156,11 @@ export function toEscPos(lines) {
 // HTML (impressão do navegador)
 // ---------------------------------------------------------------------------
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const rowsHtml = (lines) => lines.map((l) => `<div class="${[l.align === 'center' ? 'c' : '', l.bold ? 'b' : '', l.big ? 'g' : '', l.small ? 's' : ''].join(' ')}">${esc(l.text) || '&nbsp;'}</div>`).join('')
+
 export function toHtml(lines, width = 48) {
   const mm = width <= 32 ? 58 : 80
-  const rows = lines.map((l) => `<div class="${[l.align === 'center' ? 'c' : '', l.bold ? 'b' : '', l.big ? 'g' : '', l.small ? 's' : ''].join(' ')}">${esc(l.text) || '&nbsp;'}</div>`).join('')
+  const rows = rowsHtml(lines)
   return `<!doctype html><html><head><meta charset="utf-8"><title>Cupom</title><style>
 @page { size: ${mm}mm auto; margin: 0 }
 html, body { margin: 0; padding: 0; background: #fff; color: #000 }
@@ -181,18 +183,34 @@ function printViaRawbt(bytes) {
   window.location.href = `intent:base64,${toBase64(bytes)}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;`
 }
 
-function printViaBrowser(html) {
-  const frame = document.createElement('iframe')
-  frame.setAttribute('aria-hidden', 'true')
-  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden'
-  document.body.appendChild(frame)
-  const doc = frame.contentDocument
-  doc.open()
-  doc.write(html)
-  doc.close()
-  setTimeout(() => {
-    try { frame.contentWindow.focus(); frame.contentWindow.print() } finally { setTimeout(() => frame.remove(), 60000) }
-  }, 150)
+// Impressão do navegador: o cupom entra na própria página só na hora de imprimir (o resto some no papel).
+// Não usa quadro escondido (iframe): o Chrome do Android ignora o pedido de impressão vindo dele.
+function printViaBrowser(lines, width) {
+  const mm = width <= 32 ? 58 : 80
+  document.getElementById('pdv-print-area')?.remove()
+  document.getElementById('pdv-print-style')?.remove()
+  const style = document.createElement('style')
+  style.id = 'pdv-print-style'
+  style.textContent = `
+@media screen { #pdv-print-area { display: none !important } }
+@media print {
+  @page { size: ${mm}mm auto; margin: 0 }
+  html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; height: auto !important; overflow: visible !important }
+  body > *:not(#pdv-print-area) { display: none !important }
+  #pdv-print-area { display: block !important; width: ${mm - 6}mm; padding: 2mm 3mm; color: #000; background: #fff;
+    font: 12px/1.35 'Courier New', monospace; white-space: pre }
+  #pdv-print-area .c { text-align: center } #pdv-print-area .b { font-weight: bold }
+  #pdv-print-area .g { font-size: 18px; line-height: 1.3 } #pdv-print-area .s { font-size: 10px }
+}`
+  const area = document.createElement('div')
+  area.id = 'pdv-print-area'
+  area.setAttribute('aria-hidden', 'true')
+  area.innerHTML = rowsHtml(lines)
+  document.head.appendChild(style)
+  document.body.appendChild(area)
+  window.print()
+  // Some depois (no Android a janela de impressão continua aberta depois que print() volta)
+  setTimeout(() => { area.remove(); style.remove() }, 120000)
 }
 
 // Imprime o cupom da venda. Devolve uma mensagem de erro (texto) ou null.
@@ -204,7 +222,7 @@ export function printSale(sale, { prefs = readPrinterPrefs(), settings = readRec
     printViaRawbt(toEscPos(lines))
     return null
   }
-  printViaBrowser(toHtml(lines, prefs.width))
+  printViaBrowser(lines, prefs.width)
   return null
 }
 
