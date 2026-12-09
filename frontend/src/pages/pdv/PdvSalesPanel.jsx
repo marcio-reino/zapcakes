@@ -1,26 +1,32 @@
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
-import { FiX, FiChevronDown, FiChevronUp, FiSlash } from 'react-icons/fi'
+import { FiX, FiChevronDown, FiChevronUp, FiSlash, FiArrowUpCircle, FiArrowDownCircle } from 'react-icons/fi'
 import api from '../../services/api.js'
 import { PAYMENT_METHODS, brl, kg } from './pdvUtils.js'
 
 const timeOf = (d) => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 const methodName = (id) => PAYMENT_METHODS.find((m) => m.id === id)?.short || id
 
-// Vendas do caixa aberto, com detalhe dos itens e cancelamento (com motivo)
+// Movimentação do caixa: vendas (com detalhe dos itens e cancelamento com motivo), sangrias e suprimentos,
+// todos juntos por horário, do mais recente para o mais antigo
 export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChanged, title }) {
   const [sales, setSales] = useState(null)
+  const [movements, setMovements] = useState([])
   const [open, setOpen] = useState(null)
   const [cancelling, setCancelling] = useState(null) // { id, reason }
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
     try {
-      const { data } = await api.get(`/pdv/session/${sessionId}/sales`)
-      setSales(data)
+      const [salesRes, sessionRes] = await Promise.all([
+        api.get(`/pdv/session/${sessionId}/sales`),
+        api.get(`/pdv/session/${sessionId}`),
+      ])
+      setSales(salesRes.data)
+      setMovements(sessionRes.data.movements || [])
     } catch {
-      setSales([])
-      toast.error('Erro ao carregar as vendas')
+      setSales((s) => s || [])
+      toast.error('Erro ao carregar a movimentação do caixa')
     }
   }, [sessionId])
 
@@ -49,14 +55,25 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
 
   const completed = (sales || []).filter((s) => s.status === 'COMPLETED')
   const total = completed.reduce((t, s) => t + s.total, 0)
+  const sangrias = movements.filter((m) => m.type === 'SANGRIA').reduce((t, m) => t + m.amount, 0)
+  const suprimentos = movements.filter((m) => m.type === 'SUPRIMENTO').reduce((t, m) => t + m.amount, 0)
+  // Vendas, sangrias e suprimentos numa lista só, por horário (mais recente em cima)
+  const timeline = sales === null ? [] : [
+    ...sales.map((sale) => ({ kind: 'sale', at: new Date(sale.soldAt).getTime(), sale })),
+    ...movements.map((mv) => ({ kind: 'movement', at: new Date(mv.createdAt).getTime(), mv })),
+  ].sort((a, b) => b.at - a.at)
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40 animate-fadeIn" onClick={onClose}>
-      <aside onClick={(e) => e.stopPropagation()} className="w-full max-w-xl h-full flex flex-col bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 shadow-2xl" aria-label="Vendas do caixa">
+      <aside onClick={(e) => e.stopPropagation()} className="w-full max-w-xl h-full flex flex-col bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 shadow-2xl" aria-label="Movimentação do caixa">
         <header className="shrink-0 flex items-center justify-between px-5 py-4 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
           <div>
-            <h2 className="text-lg font-bold">Vendas · {title || 'este caixa'}</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400">{completed.length} {completed.length === 1 ? 'venda' : 'vendas'} · {brl(total)}</p>
+            <h2 className="text-lg font-bold">Movimentação · {title || 'este caixa'}</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {completed.length} {completed.length === 1 ? 'venda' : 'vendas'} · {brl(total)}
+              {sangrias > 0 && <span className="text-red-600 dark:text-red-400"> · sangrias −{brl(sangrias)}</span>}
+              {suprimentos > 0 && <span className="text-green-700 dark:text-green-400"> · suprimentos +{brl(suprimentos)}</span>}
+            </p>
           </div>
           <button onClick={onClose} className="p-2 -mr-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700" aria-label="Fechar"><FiX size={22} /></button>
         </header>
@@ -87,8 +104,24 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
             </section>
           )}
           {sales === null && <p className="text-center text-gray-500 py-10">Carregando…</p>}
-          {sales?.length === 0 && queue.length === 0 && <p className="text-center text-gray-500 py-16">Nenhuma venda neste caixa ainda.</p>}
-          {sales?.map((s) => {
+          {sales !== null && timeline.length === 0 && queue.length === 0 && <p className="text-center text-gray-500 py-16">Nenhuma movimentação neste caixa ainda.</p>}
+          {timeline.map((entry) => {
+            if (entry.kind === 'movement') {
+              const mv = entry.mv
+              const out = mv.type === 'SANGRIA'
+              return (
+                <div key={`m${mv.id}`} className={`rounded-xl bg-white dark:bg-gray-800 shadow-sm border-l-4 ${out ? 'border-l-red-500' : 'border-l-blue-500'}`}>
+                  <div className="flex items-center gap-3 p-4">
+                    {out ? <FiArrowUpCircle className="shrink-0 text-red-500" size={18} /> : <FiArrowDownCircle className="shrink-0 text-blue-600" size={18} />}
+                    <span className="text-sm font-semibold w-20">{out ? 'Sangria' : 'Suprimento'}</span>
+                    <span className="text-sm text-gray-500 tabular-nums">{timeOf(mv.createdAt)}</span>
+                    <span className="flex-1 text-sm text-gray-600 dark:text-gray-300 truncate" title={mv.reason || ''}>{mv.reason || ''}</span>
+                    <span className={`font-bold tabular-nums ${out ? 'text-red-600 dark:text-red-400' : 'text-blue-700 dark:text-blue-300'}`}>{out ? '−' : '+'}{brl(mv.amount)}</span>
+                  </div>
+                </div>
+              )
+            }
+            const s = entry.sale
             const cancelled = s.status === 'CANCELLED'
             const expanded = open === s.id
             return (
