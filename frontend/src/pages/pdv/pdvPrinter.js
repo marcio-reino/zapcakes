@@ -10,7 +10,7 @@ import { PAYMENT_METHODS } from './pdvUtils.js'
 // ---------------------------------------------------------------------------
 const PREFS_KEY = 'pdv.printer'
 const RECEIPT_KEY = 'pdv.receipt'
-export const DEFAULT_PREFS = { auto: false, method: 'rawbt', width: 48 }
+export const DEFAULT_PREFS = { auto: false, method: 'zapcakes', width: 48 }
 
 export function readPrinterPrefs() {
   try { return { ...DEFAULT_PREFS, ...(JSON.parse(localStorage.getItem(PREFS_KEY)) || {}) } } catch { return { ...DEFAULT_PREFS } }
@@ -178,6 +178,11 @@ function toBase64(bytes) {
   return btoa(s)
 }
 
+function printViaZapCakesPrint(bytes) {
+  // App ZapCakes Print (Android): recebe os bytes ESC/POS e manda direto à impressora de rede configurada nele
+  window.location.href = `intent:base64,${toBase64(bytes)}#Intent;scheme=zapcakesprint;package=com.zapcakes.print;end;`
+}
+
 function printViaRawbt(bytes) {
   // App RawBT (Android): recebe os bytes ESC/POS e entrega na impressora configurada nele
   window.location.href = `intent:base64,${toBase64(bytes)}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;`
@@ -216,6 +221,11 @@ function printViaBrowser(lines, width) {
 // Imprime o cupom da venda. Devolve uma mensagem de erro (texto) ou null.
 export function printSale(sale, { prefs = readPrinterPrefs(), settings = readReceiptSettings() } = {}) {
   const lines = receiptLines(sale, settings, prefs.width)
+  if (prefs.method === 'zapcakes') {
+    if (!isAndroid()) return 'O app ZapCakes Print só funciona no tablet ou celular Android. Neste aparelho, escolha "Impressão do navegador" nas Configurações.'
+    printViaZapCakesPrint(toEscPos(lines))
+    return null
+  }
   if (prefs.method === 'rawbt') {
     if (!isAndroid()) return 'A impressão pelo RawBT só funciona no tablet ou celular Android. Neste aparelho, escolha "Impressão do navegador" nas Configurações.'
     // Link de "abrir no app" (intent): o Android entrega os bytes ao RawBT

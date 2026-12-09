@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Impressora de cupom (branca) no centro do ícone -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M40,30h28v12h-28z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M32,44h44a4,4 0 0 1 4,4v18a4,4 0 0 1 -4,4h-6v-8h-32v8h-6a4,4 0 0 1 -4,-4v-18a4,4 0 0 1 4,-4z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M42,64h24v16l-4,-3 -4,3 -4,-3 -4,3 -4,-3 -4,3z" />
+    <path android:fillColor="#16A34A" android:pathData="M68,50h4v4h-4z" />
+</vector>

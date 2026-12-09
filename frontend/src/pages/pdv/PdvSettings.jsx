@@ -328,6 +328,11 @@ function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk
 // ---------------------------------------------------------------------------
 const METHODS = [
   {
+    id: 'zapcakes',
+    label: 'App ZapCakes Print (tablet Android)',
+    hint: 'Recomendado. Sai direto na impressora térmica da rede, sem janela. Instale o app ZapCakes Print no tablet, toque em "Procurar impressoras" e escolha a impressora.',
+  },
+  {
     id: 'rawbt',
     label: 'App RawBT (tablet Android)',
     hint: 'Sai direto na impressora térmica, sem janela de impressão. Instale o RawBT pela Play Store e cadastre a impressora nele: Rede (TCP/IP), IP da impressora (ex.: 192.168.0.250), porta 9100.',
@@ -393,6 +398,7 @@ function PrinterSection() {
     const err = printSale(sampleSale(), { prefs, settings: form || readReceiptSettings() })
     if (err) toast.error(err)
     else if (prefs.method === 'rawbt') toast.success('Cupom de teste enviado ao RawBT')
+    else if (prefs.method === 'zapcakes') toast.success('Cupom de teste enviado ao ZapCakes Print')
   }
 
   const input = 'w-full px-4 py-3 md:py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-base md:text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-green-600'
@@ -428,8 +434,8 @@ function PrinterSection() {
                 </button>
               ))}
             </div>
-            {prefs.method === 'rawbt' && !isAndroid() && (
-              <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><FiAlertTriangle className="mt-0.5 shrink-0" /> Este aparelho não é Android: o RawBT só funciona no tablet ou celular Android.</p>
+            {prefs.method !== 'browser' && !isAndroid() && (
+              <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><FiAlertTriangle className="mt-0.5 shrink-0" /> Este aparelho não é Android: o app de impressão só funciona no tablet ou celular Android.</p>
             )}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-4 p-4 md:p-5">
