@@ -38,12 +38,17 @@ await app.register(cors, { origin: true })
 await app.register(jwt, { secret: process.env.JWT_SECRET })
 await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024 } })
 
-// Decorator de autenticação
+// Decorator de autenticação (painel, PDV e superadmin): só aceita o token de login de usuário.
+// O token de cliente da loja online é assinado com o mesmo segredo, mas não tem `id`: sem esta checagem,
+// request.user.id ficaria undefined e o Prisma ignoraria o filtro por conta (consultas valeriam para todas as contas).
 app.decorate('authenticate', async (request, reply) => {
   try {
     await request.jwtVerify()
   } catch (err) {
-    reply.status(401).send({ error: 'Token inválido ou expirado' })
+    return reply.status(401).send({ error: 'Token inválido ou expirado' })
+  }
+  if (request.user?.type === 'customer' || !Number.isInteger(request.user?.id) || request.user.id <= 0) {
+    return reply.status(401).send({ error: 'Token inválido' })
   }
 })
 
