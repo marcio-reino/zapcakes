@@ -49,6 +49,9 @@ const readScale = () => {
 // PDV (versão PC). Os produtos vêm do cadastro de Produtos do painel (ativos e com "Mostrar no PDV").
 // Caixa (abertura, sangria/suprimento, fechamento) e vendas são gravados no servidor.
 
+// Versão do PDV mostrada no fim do menu principal
+const PDV_VERSION = '1.0.2'
+
 // Id da venda gerado no PDV: reenviar a mesma venda não duplica
 const newClientId = () => (window.crypto?.randomUUID
   ? window.crypto.randomUUID()
@@ -648,6 +651,11 @@ export default function Pdv() {
                   </div>
                 )}
                 <MenuItem icon={FiSettings} label="Configurações" onClick={() => { setMenuOpen(false); setModal({ type: 'settings' }) }} />
+                {/* Nome e versão do app */}
+                <div className="mt-1 pt-3 pb-1 px-4 border-t border-gray-200 dark:border-gray-700 text-center select-none">
+                  <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">ZapCakes PDV</p>
+                  <p className="text-xs text-gray-400 dark:text-gray-500">Versão {PDV_VERSION}</p>
+                </div>
               </div>
               {financeOpen && financePos && (
                 <div
