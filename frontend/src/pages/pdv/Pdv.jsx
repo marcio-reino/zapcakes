@@ -679,7 +679,7 @@ export default function Pdv() {
                 <MenuItem icon={FiSettings} label="Configurações" onClick={() => { setMenuOpen(false); setModal({ type: 'settings' }) }} />
                 {/* Nome e versão do app */}
                 <div className="mt-1 pt-3 pb-1.5 px-4 border-t border-gray-200 dark:border-gray-700 text-left select-none">
-                  <p className="font-semibold">ZapCakes PDV</p>
+                  <p className="font-semibold">PDV</p>
                   <p className="text-sm">Versão {PDV_VERSION}</p>
                 </div>
               </div>
