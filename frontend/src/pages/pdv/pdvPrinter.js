@@ -2,6 +2,7 @@
 // O cupom é montado aqui como linhas (texto, alinhamento, negrito, grande) e vira ESC/POS (bytes da térmica,
 // com acentos em PC860 e corte), mandado pelo app ZapCakes Print no tablet Android, que entrega na impressora
 // de rede configurada nele, sem janela de impressão.
+import qrcode from 'qrcode-generator'
 import { PAYMENT_METHODS } from './pdvUtils.js'
 
 // ---------------------------------------------------------------------------
@@ -21,7 +22,7 @@ export function savePrinterPrefs(prefs) {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch { /* sem armazenamento */ }
 }
 
-const EMPTY_RECEIPT = { companyName: '', receiptHeader: '', receiptFooter: ['', '', ''] }
+const EMPTY_RECEIPT = { companyName: '', receiptHeader: '', receiptFooter: ['', '', ''], qrEnabled: false, qrText: '', storeUrl: null }
 export function readReceiptSettings() {
   try { return { ...EMPTY_RECEIPT, ...(JSON.parse(localStorage.getItem(RECEIPT_KEY)) || {}) } } catch { return { ...EMPTY_RECEIPT } }
 }
@@ -105,14 +106,111 @@ export function receiptLines(sale, settings, width = 48) {
   if (sale.customerDocument) push(`CPF/CNPJ: ${sale.customerDocument}`)
   if (sale.order) for (const t of wrap(`Pedido #${String(sale.order.number).padStart(5, '0')} para ${sale.order.customerName}`, w)) push(t)
 
+  // Rodapé: linhas configuradas e o QR Code da loja online com o texto ao lado
   const footer = (settings.receiptFooter || []).filter((t) => t && t.trim())
-  if (footer.length) {
-    rule()
-    for (const f of footer) for (const t of wrap(f, w)) push(t, { align: 'center' })
+  const qr = settings.qrEnabled && settings.storeUrl ? { url: settings.storeUrl, text: (settings.qrText || '').trim() } : null
+  if (footer.length || qr) rule()
+  for (const f of footer) for (const t of wrap(f, w)) push(t, { align: 'center' })
+  if (qr) {
+    if (footer.length) push('')
+    push('', { qr })
   }
   push('')
   push('Não é documento fiscal', { align: 'center', small: true })
   return L
+}
+
+// ---------------------------------------------------------------------------
+// QR Code da loja com o texto ao lado: desenhado como imagem na largura do papel
+// (a térmica não põe texto ao lado do QR dela, então sai tudo como imagem preto e branco)
+// ---------------------------------------------------------------------------
+// Pontos por linha da cabeça térmica de 203 dpi: 80 mm = 576, 58 mm = 384
+export const paperDots = (width) => (width <= 32 ? 384 : 576)
+
+const wrapPx = (ctx, text, maxW) => {
+  const out = []
+  let line = ''
+  for (const word of String(text).split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word
+    if (!line || ctx.measureText(next).width <= maxW) line = next
+    else { out.push(line); line = word }
+  }
+  if (line) out.push(line)
+  return out
+}
+
+// Devolve um canvas (branco e preto, já sem tons de cinza) com o QR à esquerda e o texto à direita
+export function qrBlockCanvas({ url, text }, width = 48) {
+  const W = paperDots(width)
+  const code = qrcode(0, 'M')
+  code.addData(url)
+  code.make()
+  const n = code.getModuleCount()
+  const scale = Math.max(3, Math.floor((W >= 576 ? 168 : 136) / n))
+  const size = n * scale
+
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  const fontPx = W >= 576 ? 24 : 20
+  const lineH = Math.round(fontPx * 1.25)
+  const gap = 18
+  const textX = size + gap
+  ctx.font = `bold ${fontPx}px Arial, Helvetica, sans-serif`
+  const maxLines = Math.max(1, Math.floor(size / lineH))
+  let lines = text ? wrapPx(ctx, text, W - textX - 4) : []
+  if (lines.length > maxLines) {
+    lines = lines.slice(0, maxLines)
+    let last = lines[maxLines - 1]
+    while (last && ctx.measureText(`${last}…`).width > W - textX - 4) last = last.slice(0, -1)
+    lines[maxLines - 1] = `${last.trimEnd()}…`
+  }
+
+  canvas.width = W
+  canvas.height = size
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, W, size)
+  ctx.fillStyle = '#000'
+  const qrX = lines.length ? 0 : Math.floor((W - size) / 2) // sem texto, o QR fica centralizado
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) if (code.isDark(r, c)) ctx.fillRect(qrX + c * scale, r * scale, scale, scale)
+  }
+  if (lines.length) {
+    ctx.font = `bold ${fontPx}px Arial, Helvetica, sans-serif`
+    ctx.textBaseline = 'top'
+    const top = Math.max(0, Math.round((size - lines.length * lineH) / 2))
+    lines.forEach((t, i) => ctx.fillText(t, textX, top + i * lineH + Math.round((lineH - fontPx) / 2)))
+  }
+
+  // Preto ou branco: a térmica não tem cinza
+  const img = ctx.getImageData(0, 0, W, size)
+  const d = img.data
+  for (let i = 0; i < d.length; i += 4) {
+    const v = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 < 150 ? 0 : 255
+    d[i] = d[i + 1] = d[i + 2] = v
+    d[i + 3] = 255
+  }
+  ctx.putImageData(img, 0, 0)
+  return canvas
+}
+
+// Imagem do canvas em ESC/POS (GS v 0: 1 bit por ponto, 8 pontos por byte)
+function rasterBytes(canvas) {
+  const W = canvas.width
+  const H = canvas.height
+  const rowBytes = Math.ceil(W / 8)
+  const d = canvas.getContext('2d').getImageData(0, 0, W, H).data
+  const out = [0x1d, 0x76, 0x30, 0x00, rowBytes & 0xff, rowBytes >> 8, H & 0xff, H >> 8]
+  for (let y = 0; y < H; y++) {
+    for (let xb = 0; xb < rowBytes; xb++) {
+      let byte = 0
+      for (let bit = 0; bit < 8; bit++) {
+        const x = xb * 8 + bit
+        if (x < W && d[(y * W + x) * 4] < 128) byte |= 0x80 >> bit
+      }
+      out.push(byte)
+    }
+  }
+  return out
 }
 
 // ---------------------------------------------------------------------------
@@ -139,10 +237,18 @@ function encode(text) {
   return out
 }
 
-export function toEscPos(lines) {
+export function toEscPos(lines, width = 48) {
   const b = [0x1b, 0x40, 0x1b, 0x74, 3] // inicia + tabela PC860
   let align = -1
   for (const l of lines) {
+    if (l.qr) {
+      if (align !== 0) { b.push(0x1b, 0x61, 0); align = 0 }
+      try {
+        for (const x of rasterBytes(qrBlockCanvas(l.qr, width))) b.push(x)
+        b.push(0x0a)
+      } catch { /* sem canvas: o cupom sai sem o QR */ }
+      continue
+    }
     const a = l.align === 'center' ? 1 : l.align === 'right' ? 2 : 0
     if (a !== align) { b.push(0x1b, 0x61, a); align = a }
     b.push(0x1b, 0x45, l.bold ? 1 : 0) // negrito
@@ -180,11 +286,11 @@ function printViaZapCakesPrint(bytes) {
 export function printSale(sale, { prefs = readPrinterPrefs(), settings = readReceiptSettings() } = {}) {
   const lines = receiptLines(sale, settings, prefs.width)
   if (isWindows()) {
-    printViaWindowsDriver(toEscPos(lines))
+    printViaWindowsDriver(toEscPos(lines, prefs.width))
     return null
   }
   if (!isAndroid()) return 'A impressão do cupom usa o driver ZapCakes Print, disponível para Android e Windows.'
-  printViaZapCakesPrint(toEscPos(lines))
+  printViaZapCakesPrint(toEscPos(lines, prefs.width))
   return null
 }
 

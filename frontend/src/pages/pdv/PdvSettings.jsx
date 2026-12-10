@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import toast from 'react-hot-toast'
 import {
   FiX, FiShield, FiSmartphone, FiFileText, FiUpload, FiEye, FiEyeOff, FiCheckCircle, FiAlertTriangle, FiLock, FiTrash2, FiDownload, FiPrinter,
@@ -6,6 +6,7 @@ import {
 import api from '../../services/api.js'
 import {
   readPrinterPrefs, savePrinterPrefs, readReceiptSettings, saveReceiptSettings, receiptLines, printSale, sampleSale, isAndroid, isWindows,
+  qrBlockCanvas,
 } from './pdvPrinter.js'
 
 // Central de configurações do PDV: menu lateral (mesmo estilo do painel) + conteúdo de cada seção.
@@ -358,9 +359,18 @@ function Switch({ checked, onChange, label }) {
   )
 }
 
+// QR Code da loja com o texto ao lado, igual ao que sai no papel (mesma imagem mandada à impressora)
+function QrPreview({ qr, width }) {
+  const src = useMemo(() => {
+    try { return qrBlockCanvas(qr, width).toDataURL() } catch { return null }
+  }, [qr.url, qr.text, width])
+  if (!src) return null
+  return <img src={src} alt="QR Code da loja online" style={{ width: `${width}ch`, imageRendering: 'pixelated' }} className="block" />
+}
+
 function PrinterSection() {
   const [prefs, setPrefs] = useState(readPrinterPrefs)
-  const [form, setForm] = useState(null) // { companyName, receiptHeader, receiptFooter: [3] }
+  const [form, setForm] = useState(null) // { companyName, receiptHeader, receiptFooter: [3], qrEnabled, qrText, storeUrl, storeActive }
   const [saved, setSaved] = useState(null)
   const [saving, setSaving] = useState(false)
 
@@ -381,16 +391,19 @@ function PrinterSection() {
     savePrinterPrefs(next)
   }
   const setFooter = (i, v) => setForm((f) => ({ ...f, receiptFooter: f.receiptFooter.map((x, j) => (j === i ? v : x)) }))
-  const dirty = form && saved && (form.receiptHeader !== saved.receiptHeader || form.receiptFooter.some((x, i) => x !== saved.receiptFooter[i]))
+  const dirty = form && saved && (form.receiptHeader !== saved.receiptHeader || form.receiptFooter.some((x, i) => x !== saved.receiptFooter[i])
+    || !!form.qrEnabled !== !!saved.qrEnabled || (form.qrText || '') !== (saved.qrText || ''))
 
   async function save() {
     setSaving(true)
     try {
-      const { data } = await api.put('/pdv/settings', { receiptHeader: form.receiptHeader, receiptFooter: form.receiptFooter })
+      const { data } = await api.put('/pdv/settings', {
+        receiptHeader: form.receiptHeader, receiptFooter: form.receiptFooter, qrEnabled: !!form.qrEnabled, qrText: form.qrText || '',
+      })
       setForm(data)
       setSaved(data)
       saveReceiptSettings(data)
-      toast.success('Textos do cupom salvos')
+      toast.success('Cupom salvo')
     } catch (err) {
       toast.error(err.response?.data?.error || 'Não foi possível salvar')
     } finally {
@@ -473,7 +486,7 @@ function PrinterSection() {
 
       {/* Textos do cupom */}
       <div className="space-y-3">
-        <h3 className="text-sm font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">Textos do cupom · todos os aparelhos</h3>
+        <h3 className="text-sm font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">Cupom · todos os aparelhos</h3>
         {!form ? <p className="text-gray-500">Carregando…</p> : (
           <div className="grid lg:grid-cols-[1fr_auto] gap-6 items-start">
             <div className="space-y-4">
@@ -493,9 +506,39 @@ function PrinterSection() {
                     placeholder={['Ex.: Obrigado pela preferência!', 'Ex.: Encomendas pelo WhatsApp (21) 99999-0000', 'Ex.: Siga @minhaconfeitaria'][i]} />
                 </div>
               ))}
+              {/* QR Code da loja online no rodapé */}
+              <div className="rounded-xl border-2 border-gray-200 dark:border-gray-700 p-4 md:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="font-semibold text-gray-900 dark:text-white">QR Code da loja online no rodapé</p>
+                    <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400 break-all">
+                      {form.storeUrl ? `Leva a ${form.storeUrl}` : 'A loja online ainda não tem endereço.'}
+                    </p>
+                  </div>
+                  <Switch checked={!!form.qrEnabled} onChange={(v) => setForm({ ...form, qrEnabled: v })} label="QR Code da loja online no rodapé" />
+                </div>
+                {!form.storeUrl && (
+                  <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><FiAlertTriangle className="mt-0.5 shrink-0" />
+                    <span>Defina o endereço em <a href="/client/store-site" target="_blank" rel="noreferrer" className="underline font-semibold">Loja online</a> no painel. Sem ele o QR Code não sai no cupom.</span>
+                  </p>
+                )}
+                {form.storeUrl && !form.storeActive && form.qrEnabled && (
+                  <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><FiAlertTriangle className="mt-0.5 shrink-0" />
+                    <span>A loja online está desativada: quem ler o QR Code não vai conseguir pedir. Ative em <a href="/client/store-site" target="_blank" rel="noreferrer" className="underline font-semibold">Loja online</a>.</span>
+                  </p>
+                )}
+                {form.qrEnabled && (
+                  <div>
+                    <label htmlFor="rc-qr-text" className={label}>Texto ao lado do QR Code</label>
+                    <input id="rc-qr-text" value={form.qrText || ''} onChange={(e) => setForm({ ...form, qrText: e.target.value })} maxLength={90} className={input}
+                      placeholder="Ex.: Faça seu pedido pela nossa loja online!" />
+                    <p className="mt-1 text-sm md:text-xs text-gray-500 dark:text-gray-400">Até 90 caracteres. Em branco, o QR Code sai sozinho, no centro.</p>
+                  </div>
+                )}
+              </div>
               <div className="flex justify-end">
                 <button type="button" onClick={save} disabled={saving || !dirty} className="px-6 py-3 md:py-2.5 rounded-lg bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">
-                  {saving ? 'Salvando…' : 'Salvar textos do cupom'}
+                  {saving ? 'Salvando…' : 'Salvar cupom'}
                 </button>
               </div>
             </div>
@@ -504,9 +547,9 @@ function PrinterSection() {
             <div className="justify-self-center">
               <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">Prévia</p>
               <div className="bg-white text-black shadow-md ring-1 ring-black/10 rounded-sm px-3 py-4 font-mono text-[11px] leading-snug whitespace-pre" aria-label="Prévia do cupom">
-                {preview.map((l, i) => (
+                {preview.map((l, i) => (l.qr ? <QrPreview key={i} qr={l.qr} width={prefs.width} /> : (
                   <div key={i} className={`${l.align === 'center' ? 'text-center' : ''} ${l.bold ? 'font-bold' : ''} ${l.big ? 'text-[15px]' : ''} ${l.small ? 'text-[9px]' : ''}`}>{l.text || ' '}</div>
-                ))}
+                )))}
               </div>
             </div>
           </div>

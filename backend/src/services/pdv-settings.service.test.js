@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseReceiptSettings, presentReceiptSettings, RECEIPT_LINE_MAX } from './pdv-settings.service.js'
+import { parseReceiptSettings, presentReceiptSettings, storeUrlOf, RECEIPT_LINE_MAX, QR_TEXT_MAX } from './pdv-settings.service.js'
 
 describe('textos do cupom', () => {
   it('limpa, corta em 48 caracteres e guarda vazio como null', () => {
@@ -18,6 +18,29 @@ describe('textos do cupom', () => {
   })
 
   it('sem configuração devolve tudo vazio com o nome da empresa', () => {
-    expect(presentReceiptSettings(null, 'Doces da Tereza')).toEqual({ companyName: 'Doces da Tereza', receiptHeader: '', receiptFooter: ['', '', ''] })
+    expect(presentReceiptSettings(null, 'Doces da Tereza')).toEqual({
+      companyName: 'Doces da Tereza', receiptHeader: '', receiptFooter: ['', '', ''], qrEnabled: false, qrText: '', storeUrl: null, storeActive: false,
+    })
+  })
+})
+
+describe('QR Code da loja no cupom', () => {
+  it('liga só com true e limpa o texto ao lado', () => {
+    expect(parseReceiptSettings({ qrEnabled: 'true' }).qrEnabled).toBe(false)
+    const data = parseReceiptSettings({ qrEnabled: true, qrText: '  Peça\n pela  loja ' + 'x'.repeat(200) })
+    expect(data.qrEnabled).toBe(true)
+    expect(data.qrText.startsWith('Peça pela loja x')).toBe(true)
+    expect(data.qrText).toHaveLength(QR_TEXT_MAX)
+  })
+
+  it('monta o link da loja só quando há endereço', () => {
+    expect(storeUrlOf('https://app.zapcakes.com/', 'doces-da-tereza')).toBe('https://app.zapcakes.com/loja/doces-da-tereza')
+    expect(storeUrlOf('https://app.zapcakes.com', null)).toBeNull()
+    expect(storeUrlOf(undefined, 'doces')).toBeNull()
+  })
+
+  it('devolve o link e se a loja está ativa', () => {
+    const out = presentReceiptSettings({ qrEnabled: true, qrText: 'Peça online' }, 'Doces', { url: 'https://x/loja/d', active: true })
+    expect(out).toMatchObject({ qrEnabled: true, qrText: 'Peça online', storeUrl: 'https://x/loja/d', storeActive: true })
   })
 })
