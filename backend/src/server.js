@@ -28,6 +28,7 @@ import { superadminRoutes } from './routes/superadmin.routes.js'
 import { storeRoutes } from './routes/store.routes.js'
 import { catalogEventRoutes } from './routes/catalog-event.routes.js'
 import { pdvRoutes } from './routes/pdv.routes.js'
+import { publicRoutes } from './routes/public.routes.js'
 import { ensureBucketPublicRead } from './config/s3.js'
 
 const app = Fastify({ logger: true, bodyLimit: 20 * 1024 * 1024 })
@@ -91,6 +92,7 @@ await app.register(superadminRoutes, { prefix: '/api/superadmin' })
 await app.register(storeRoutes, { prefix: '/api/store' })
 await app.register(catalogEventRoutes, { prefix: '/api/catalog-events' })
 await app.register(pdvRoutes, { prefix: '/api/pdv' })
+await app.register(publicRoutes, { prefix: '/api/public' })
 
 // Versão e health check
 const VERSION = '1.7.0'

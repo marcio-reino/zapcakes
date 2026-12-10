@@ -397,13 +397,15 @@ function PrinterSection() {
   }
   const setFooter = (i, v) => setForm((f) => ({ ...f, receiptFooter: f.receiptFooter.map((x, j) => (j === i ? v : x)) }))
   const dirty = form && saved && (form.receiptHeader !== saved.receiptHeader || form.receiptFooter.some((x, i) => x !== saved.receiptFooter[i])
-    || !!form.qrEnabled !== !!saved.qrEnabled || (form.qrText || '') !== (saved.qrText || ''))
+    || !!form.qrEnabled !== !!saved.qrEnabled || (form.qrText || '') !== (saved.qrText || '')
+    || !!form.orderShowPrices !== !!saved.orderShowPrices || (form.orderQrEnabled !== false) !== (saved.orderQrEnabled !== false))
 
   async function save() {
     setSaving(true)
     try {
       const { data } = await api.put('/pdv/settings', {
         receiptHeader: form.receiptHeader, receiptFooter: form.receiptFooter, qrEnabled: !!form.qrEnabled, qrText: form.qrText || '',
+        orderShowPrices: !!form.orderShowPrices, orderQrEnabled: form.orderQrEnabled !== false,
       })
       setForm(data)
       setSaved(data)
@@ -554,6 +556,27 @@ function PrinterSection() {
                     <p className="mt-1 text-sm md:text-xs text-gray-500 dark:text-gray-400">Até 90 caracteres. Em branco, o QR Code sai sozinho, no centro.</p>
                   </div>
                 )}
+              </div>
+              {/* Pedidos da confeitaria (site, WhatsApp, painel) na movimentação do caixa e na ficha impressa */}
+              <div className="rounded-xl border-2 border-violet-200 dark:border-violet-800 p-4 md:p-5 space-y-4">
+                <div>
+                  <p className="font-semibold text-gray-900 dark:text-white">Pedidos da confeitaria</p>
+                  <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Ficha impressa pela Movimentação do caixa e página aberta pelo QR Code.</p>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="font-medium text-gray-900 dark:text-white">Mostrar os valores</p>
+                    <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Desligado, o pedido sai e aparece sem preços, só com o que foi pedido.</p>
+                  </div>
+                  <Switch checked={!!form.orderShowPrices} onChange={(v) => setForm({ ...form, orderShowPrices: v })} label="Mostrar os valores nos pedidos da confeitaria" />
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="font-medium text-gray-900 dark:text-white">QR Code com os dados do pedido</p>
+                    <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Sai no fim da ficha. Lido pela câmera do celular, abre a página do pedido, com fotos e temas, por um link com código único.</p>
+                  </div>
+                  <Switch checked={form.orderQrEnabled !== false} onChange={(v) => setForm({ ...form, orderQrEnabled: v })} label="QR Code com os dados do pedido" />
+                </div>
               </div>
               <div className="flex justify-end">
                 <button type="button" onClick={save} disabled={saving || !dirty} className="px-6 py-3 md:py-2.5 rounded-lg bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">

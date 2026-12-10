@@ -50,6 +50,7 @@ import StorePrivacidade from './pages/store/StorePrivacidade.jsx'
 import StoreSite from './pages/client/StoreSite.jsx'
 import CatalogEvents from './pages/client/CatalogEvents.jsx'
 import Pdv from './pages/pdv/Pdv.jsx'
+import PublicOrder from './pages/PublicOrder.jsx'
 
 // Superadmin pages
 import SuperadminDashboard from './pages/superadmin/Dashboard.jsx'
@@ -147,6 +148,9 @@ export default function App() {
         <Route path="privacidade" element={<StorePrivacidade />} />
         <Route path=":eventSlug" element={<StoreFront />} />
       </Route>
+
+      {/* Pedido aberto pelo QR Code da ficha impressa no PDV (público, código único) */}
+      <Route path="/p/:publicId" element={<PublicOrder />} />
 
       {/* Redirect */}
       <Route path="*" element={

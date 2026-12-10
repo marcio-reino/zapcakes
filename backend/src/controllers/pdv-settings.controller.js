@@ -29,7 +29,7 @@ export class PdvSettingsController {
     await pdvLog(request, {
       category: 'CADASTRO',
       action: 'CUPOM_CONFIG',
-      description: `Cupom alterado (cabeçalho, rodapé e QR Code da loja ${data.qrEnabled ? 'ligado' : 'desligado'})`,
+      description: `Cupom alterado (cabeçalho, rodapé e QR Code da loja ${data.qrEnabled ? 'ligado' : 'desligado'}; pedidos da confeitaria ${data.orderShowPrices ? 'com' : 'sem'} valores e ${data.orderQrEnabled ? 'com' : 'sem'} QR Code)`,
     })
     const acc = await accountOf(userId)
     return presentReceiptSettings(row, acc.companyName, acc.store)

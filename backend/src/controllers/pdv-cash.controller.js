@@ -3,6 +3,7 @@ import prisma from '../config/database.js'
 import { buildSale, summarizeSession, parseCounted } from '../services/pdv-sale.service.js'
 import { parsePdvOrder, orderDataFromSale } from '../services/pdv-order.service.js'
 import { pdvLog, brl, paymentsText } from '../services/pdv-log.service.js'
+import { orderSummary, orderSummaryInclude, ensurePublicIds } from '../services/order-summary.service.js'
 
 const round2 = (v) => Math.round(Number(v) * 100) / 100
 const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode })
@@ -175,40 +176,19 @@ export class PdvCashController {
   async orders(request, reply) {
     const session = await loadSession(request.user.id, request.params.id)
     if (!session) return reply.status(404).send({ error: 'Caixa não encontrado' })
-    const orders = await prisma.order.findMany({
-      where: { userId: request.user.id, sale: { is: null }, createdAt: { gte: session.openedAt, lte: session.closedAt || new Date() } },
-      include: {
-        items: {
-          include: {
-            product: { select: { name: true } },
-            attachments: { select: { id: true, imageUrl: true, description: true } },
-            additionals: { select: { id: true, description: true, quantity: true } },
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    })
-    // Resumo sem valores: o caixa só confere o que foi pedido
-    return orders.map((o) => ({
-      id: o.id,
-      number: o.orderNumber,
-      status: o.status,
-      createdAt: o.createdAt,
-      customerName: o.customerName,
-      customerPhone: o.customerPhone,
-      deliveryType: o.deliveryType,
-      deliveryAddress: o.deliveryAddress,
-      estimatedDeliveryDate: o.estimatedDeliveryDate,
-      notes: o.notes,
-      items: o.items.map((i) => ({
-        id: i.id,
-        name: i.product?.name || 'Produto',
-        quantity: i.quantity,
-        additionals: i.additionals.map((a) => ({ id: a.id, description: a.description, quantity: a.quantity })),
-        attachments: i.attachments.map((a) => ({ id: a.id, imageUrl: a.imageUrl, description: a.description })),
-      })),
-    }))
+    const userId = request.user.id
+    const [orders, settings] = await Promise.all([
+      prisma.order.findMany({
+        where: { userId, sale: { is: null }, createdAt: { gte: session.openedAt, lte: session.closedAt || new Date() } },
+        include: orderSummaryInclude,
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      }),
+      prisma.pdvSettings.findUnique({ where: { userId }, select: { orderShowPrices: true } }),
+    ])
+    // Código público (UUID) para o QR Code da ficha; valores só com "Mostrar os valores" ligado nas configurações do PDV
+    await ensurePublicIds(orders)
+    return orders.map((o) => orderSummary(o, { prices: !!settings?.orderShowPrices }))
   }
 
   // Grava a venda. Reenviar a mesma venda (mesmo clientId) devolve a já gravada, sem duplicar.

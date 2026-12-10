@@ -135,9 +135,15 @@ export function receiptLines(sale, settings, width = 48) {
   return L
 }
 
-// Pedido da confeitaria (site, WhatsApp, painel): ficha para a produção e a entrega, SEM valores.
-// order: { number, createdAt, status, customerName, customerPhone, deliveryType, deliveryAddress, estimatedDeliveryDate, notes,
-//          items: [{ name, quantity, additionals: [{ description, quantity }], attachments: [{ imageUrl, description }] }] }
+// Pedido da confeitaria (site, WhatsApp, painel): ficha para a produção e a entrega.
+// order: { number, publicId, createdAt, status, customerName, customerPhone, deliveryType, deliveryAddress, estimatedDeliveryDate, notes,
+//          items: [{ name, quantity, total?, additionals: [{ description, quantity }], attachments: [{ imageUrl, description }] }],
+//          deliveryFee?, total?, reservation? }
+// Valores só quando a confeitaria liga "Mostrar os valores" (o servidor só manda total/price nesse caso).
+// QR Code com o link público do pedido (código UUID), se ligado nas configurações do PDV.
+export const ORDER_QR_TEXT = 'Leia o QR Code com a câmera do seu celular para buscar mais informações do pedido.'
+export const orderPublicUrl = (publicId) => `${typeof window !== 'undefined' ? window.location.origin : ''}/p/${publicId}`
+
 export function orderLines(order, settings, width = 48) {
   const w = width
   const L = []
@@ -160,18 +166,37 @@ export function orderLines(order, settings, width = 48) {
   if (order.estimatedDeliveryDate) for (const t of wrap(`Previsão: ${order.estimatedDeliveryDate}`, w)) push(t, { bold: true })
   rule()
 
+  const prices = settings.orderShowPrices === true && order.total !== undefined && order.total !== null
   for (const it of order.items || []) {
-    for (const t of wrap(`${it.quantity}x ${it.name}`, w)) push(t, { bold: true })
+    if (prices && it.total !== undefined) {
+      const name = wrap(`${it.quantity}x ${it.name}`, w - 12)
+      name.forEach((t, i) => push(i === name.length - 1 ? pair(t, money(it.total), w) : t, { bold: true }))
+    } else for (const t of wrap(`${it.quantity}x ${it.name}`, w)) push(t, { bold: true })
     for (const a of it.additionals || []) for (const t of wrap(`+ ${a.description}${a.quantity > 1 ? ` (${a.quantity}x)` : ''}`, w - 2)) push(`  ${t}`)
     const pics = it.attachments || []
     for (const a of pics) if (a.description && a.description.trim()) for (const t of wrap(`Tema: ${a.description.trim()}`, w - 2)) push(`  ${t}`)
     if (pics.length) push(`  ${pics.length} ${pics.length === 1 ? 'foto' : 'fotos'} de inspiração no pedido`)
   }
 
+  if (prices) {
+    rule()
+    if (order.deliveryFee > 0) push(pair('Taxa de entrega', `R$ ${money(order.deliveryFee)}`, w))
+    push(pair('TOTAL', `R$ ${money(order.total)}`, Math.floor(w / 2)), { bold: true, big: true })
+    if (order.reservation > 0 && order.reservation < order.total) {
+      push(pair('Sinal', `R$ ${money(order.reservation)}`, w))
+      push(pair('Falta receber', `R$ ${money(order.total - order.reservation)}`, w), { bold: true })
+    }
+  }
+
   if (order.notes && order.notes.trim()) {
     rule()
     push('Observações', { bold: true })
     for (const p of order.notes.trim().split(/\n+/)) for (const t of wrap(p, w)) push(t)
+  }
+
+  if (settings.orderQrEnabled !== false && order.publicId) {
+    rule()
+    push('', { qr: { url: orderPublicUrl(order.publicId), text: ORDER_QR_TEXT } })
   }
   push('')
   return L

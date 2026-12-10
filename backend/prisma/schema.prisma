@@ -1161,6 +1161,8 @@ model PdvSettings {
   receiptFooter3 String?  @map("receipt_footer3") @db.VarChar(60)
   qrEnabled      Boolean  @default(false) @map("qr_enabled") // QR Code da loja online no rodapé do cupom
   qrText         String?  @map("qr_text") @db.VarChar(120) // texto ao lado do QR Code
+  orderShowPrices Boolean @default(false) @map("order_show_prices") // pedido da confeitaria impresso/aberto com os valores
+  orderQrEnabled  Boolean @default(true) @map("order_qr_enabled") // QR Code com o link público do pedido na ficha impressa
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

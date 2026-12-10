@@ -212,9 +212,11 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
 }
 
 // Pedido da confeitaria (site, WhatsApp, painel): cartão em violeta, diferente das vendas do PDV.
-// Aberto mostra um resumo sem valores: itens, adicionais, fotos de inspiração com o tema, entrega e observações.
+// Aberto mostra um resumo: itens, adicionais, fotos de inspiração com o tema, entrega e observações.
+// Valores só quando "Mostrar os valores" está ligado nas configurações do PDV (o servidor só os manda nesse caso).
 function OrderCard({ order: o, expanded, onToggle, onPrint }) {
   const cancelled = o.status === 'CANCELLED'
+  const prices = o.total !== undefined && o.total !== null
   const pics = o.items.flatMap((it) => it.attachments || [])
   return (
     <div className={`rounded-xl shadow-sm border border-violet-200 dark:border-violet-800 border-l-4 ${cancelled ? 'border-l-gray-300 opacity-70 bg-white dark:bg-gray-800' : 'border-l-violet-500 bg-violet-50 dark:bg-violet-950/40'}`}>
@@ -249,7 +251,10 @@ function OrderCard({ order: o, expanded, onToggle, onPrint }) {
           <ul className="space-y-3">
             {o.items.map((it) => (
               <li key={it.id} className="rounded-lg bg-white dark:bg-gray-800 p-3">
-                <p className="font-semibold">{it.quantity}× {it.name}</p>
+                <p className="flex justify-between gap-3 font-semibold">
+                  <span>{it.quantity}× {it.name}</span>
+                  {prices && it.total !== undefined && <span className="tabular-nums">{brl(it.total)}</span>}
+                </p>
                 {it.additionals?.length > 0 && (
                   <ul className="mt-1 pl-3 border-l-2 border-violet-200 dark:border-violet-800 text-gray-600 dark:text-gray-300">
                     {it.additionals.map((a) => <li key={a.id}>+ {a.description}{a.quantity > 1 ? ` (${a.quantity}×)` : ''}</li>)}
@@ -280,9 +285,17 @@ function OrderCard({ order: o, expanded, onToggle, onPrint }) {
             </div>
           )}
 
+          {prices && (
+            <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-gray-600 dark:text-gray-300">
+              {o.deliveryFee > 0 && <span>Taxa de entrega {brl(o.deliveryFee)}</span>}
+              {o.reservation > 0 && o.reservation < o.total && <span>Sinal {brl(o.reservation)}</span>}
+              <span className="font-bold text-gray-900 dark:text-white">Total {brl(o.total)}</span>
+            </div>
+          )}
+
           {onPrint && (
             <div className="flex items-center justify-end gap-3">
-              <span className="text-xs text-gray-500">Imprime sem os valores</span>
+              <span className="text-xs text-gray-500">{prices ? 'Imprime com os valores' : 'Imprime sem os valores'}</span>
               <button onClick={() => onPrint(o)} className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-semibold shadow-sm"><FiPrinter size={16} /> Imprimir</button>
             </div>
           )}

@@ -17,6 +17,8 @@ export function parseReceiptSettings(body = {}) {
     receiptFooter3: clean(footer[2]),
     qrEnabled: body.qrEnabled === true,
     qrText: clean(body.qrText, QR_TEXT_MAX),
+    orderShowPrices: body.orderShowPrices === true,
+    orderQrEnabled: body.orderQrEnabled !== false,
   }
 }
 
@@ -33,6 +35,9 @@ export function presentReceiptSettings(row, companyName, store = {}) {
     receiptFooter: [row?.receiptFooter1 || '', row?.receiptFooter2 || '', row?.receiptFooter3 || ''],
     qrEnabled: !!row?.qrEnabled,
     qrText: row?.qrText || '',
+    // Pedidos da confeitaria: valores (desligado de fábrica) e QR Code com o link público do pedido (ligado de fábrica)
+    orderShowPrices: !!row?.orderShowPrices,
+    orderQrEnabled: row ? row.orderQrEnabled !== false : true,
     storeUrl: store.url || null,
     storeActive: !!store.active,
   }
