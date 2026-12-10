@@ -6,7 +6,7 @@ import {
 import api from '../../services/api.js'
 import {
   readPrinterPrefs, savePrinterPrefs, readReceiptSettings, saveReceiptSettings, receiptLines, printSale, sampleSale, isAndroid, isWindows,
-  qrBlockCanvas, receiptColumns,
+  qrBlockCanvas, PRINT_QUALITY,
 } from './pdvPrinter.js'
 
 // Central de configurações do PDV: menu lateral (mesmo estilo do painel) + conteúdo de cada seção.
@@ -360,12 +360,15 @@ function Switch({ checked, onChange, label }) {
 }
 
 // QR Code da loja com o texto ao lado, igual ao que sai no papel (mesma imagem mandada à impressora)
-function QrPreview({ qr, width, eco }) {
+// Tom da prévia em cada qualidade de impressão (imitando a térmica mais clara)
+const PREVIEW_TONE = { normal: { text: 'text-black', img: '' }, eco: { text: 'text-gray-600', img: 'opacity-75' }, max: { text: 'text-gray-400', img: 'opacity-50' } }
+
+function QrPreview({ qr, width, quality }) {
   const src = useMemo(() => {
-    try { return qrBlockCanvas(qr, width, eco).toDataURL() } catch { return null }
-  }, [qr.url, qr.text, width, eco])
+    try { return qrBlockCanvas(qr, width, quality).toDataURL() } catch { return null }
+  }, [qr.url, qr.text, width, quality])
   if (!src) return null
-  return <img src={src} alt="QR Code da loja online" style={{ width: `${receiptColumns(width, eco)}ch`, imageRendering: 'pixelated' }} className={`block ${eco ? 'opacity-70' : ''}`} />
+  return <img src={src} alt="QR Code da loja online" style={{ width: `${width}ch`, imageRendering: 'pixelated' }} className={`block ${PREVIEW_TONE[quality]?.img || ''}`} />
 }
 
 function PrinterSection() {
@@ -419,7 +422,7 @@ function PrinterSection() {
 
   const input = 'w-full px-4 py-3 md:py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-base md:text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-green-600'
   const label = 'block text-base lg:text-sm font-medium text-gray-700 dark:text-gray-300 mb-1'
-  const preview = form ? receiptLines(sampleSale(), form, prefs.width, prefs.eco) : []
+  const preview = form ? receiptLines(sampleSale(), form, prefs.width) : []
 
   return (
     <section className="space-y-8 max-w-4xl">
@@ -475,12 +478,19 @@ function PrinterSection() {
               ))}
             </div>
           </div>
-          <div className="flex items-center justify-between gap-4 p-4 md:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 p-4 md:p-5">
             <div>
-              <p className="font-semibold text-gray-900 dark:text-white">Modo econômico</p>
-              <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Letras mais finas e mais claras e linhas mais juntas: o cupom gasta cerca de 40% menos papel.</p>
+              <p className="font-semibold text-gray-900 dark:text-white">Qualidade da impressão</p>
+              <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Nos modos econômicos as letras saem mais finas e mais claras e a impressora aquece menos. O tamanho do cupom não muda.</p>
             </div>
-            <Switch checked={!!prefs.eco} onChange={(v) => update({ eco: v })} label="Modo econômico" />
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Qualidade da impressão">
+              {Object.entries(PRINT_QUALITY).map(([id, q]) => (
+                <button key={id} type="button" role="radio" aria-checked={prefs.quality === id} onClick={() => update({ quality: id })}
+                  className={`px-4 py-2.5 rounded-lg border-2 font-semibold ${prefs.quality === id ? 'border-green-600 bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200'}`}>
+                  {q.label}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="flex items-center justify-between gap-4 p-4 md:p-5">
             <p className="text-sm text-gray-600 dark:text-gray-300">Confira se a impressora está ligada e configurada.</p>
@@ -553,9 +563,9 @@ function PrinterSection() {
             {/* Prévia do cupom */}
             <div className="justify-self-center">
               <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">Prévia</p>
-              <div className={`bg-white shadow-md ring-1 ring-black/10 rounded-sm px-3 py-4 font-mono whitespace-pre ${prefs.eco ? 'text-[8.25px] leading-tight text-gray-600' : 'text-[11px] leading-snug text-black'}`} aria-label="Prévia do cupom">
-                {preview.map((l, i) => (l.qr ? <QrPreview key={i} qr={l.qr} width={prefs.width} eco={!!prefs.eco} /> : (
-                  <div key={i} className={`${l.align === 'center' ? 'text-center' : ''} ${l.bold ? (prefs.eco ? 'font-semibold' : 'font-bold') : ''} ${l.big ? 'text-[15px]' : ''} ${l.small && !prefs.eco ? 'text-[9px]' : ''}`}>{l.text || ' '}</div>
+              <div className={`bg-white shadow-md ring-1 ring-black/10 rounded-sm px-3 py-4 font-mono whitespace-pre text-[11px] leading-snug ${PREVIEW_TONE[prefs.quality]?.text || 'text-black'}`} aria-label="Prévia do cupom">
+                {preview.map((l, i) => (l.qr ? <QrPreview key={i} qr={l.qr} width={prefs.width} quality={prefs.quality} /> : (
+                  <div key={i} className={`${l.align === 'center' ? 'text-center' : ''} ${l.bold && PRINT_QUALITY[prefs.quality]?.bold !== false ? 'font-bold' : ''} ${l.big ? 'text-[15px]' : ''} ${l.small ? 'text-[9px]' : ''}`}>{l.text || ' '}</div>
                 )))}
               </div>
             </div>

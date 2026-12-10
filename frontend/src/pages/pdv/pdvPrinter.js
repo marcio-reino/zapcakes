@@ -10,17 +10,23 @@ import { PAYMENT_METHODS } from './pdvUtils.js'
 // ---------------------------------------------------------------------------
 const PREFS_KEY = 'pdv.printer'
 const RECEIPT_KEY = 'pdv.receipt'
-export const DEFAULT_PREFS = { auto: false, width: 48, eco: false }
+export const DEFAULT_PREFS = { auto: false, width: 48, quality: 'normal' }
 
-// Modo econômico: letra menor e mais fina (fonte B da térmica, 9 pontos de largura), linhas mais juntas,
-// sem letra dupla e impressão mais clara. Cabem mais caracteres por linha: 64 no papel de 80 mm e 42 no de 58 mm.
-export const ECO = { LINE_DOTS: 20, DENSITY: 252 } // 20 pontos entre linhas (o normal é ~30); densidade -4 (≈ 80%)
-export const receiptColumns = (width, eco) => (eco ? (width <= 32 ? 42 : 64) : width)
+// Qualidade da impressão: só muda o quanto a impressora aquece. O cupom tem o mesmo tamanho, as mesmas linhas e o mesmo QR.
+// density: GS ( K fn 49 (250 = -6 ≈ 70%, 253 = -3 ≈ 85%; null = a da impressora); bold: se o negrito continua.
+export const PRINT_QUALITY = {
+  normal: { label: 'Normal', density: null, bold: true },
+  eco: { label: 'Econômica', density: 253, bold: false },
+  max: { label: 'Máxima economia', density: 250, bold: false },
+}
+const qualityOf = (q) => PRINT_QUALITY[q] || PRINT_QUALITY.normal
 
 export function readPrinterPrefs() {
   let prefs
   try { prefs = { ...DEFAULT_PREFS, ...(JSON.parse(localStorage.getItem(PREFS_KEY)) || {}) } } catch { prefs = { ...DEFAULT_PREFS } }
   delete prefs.method // RawBT e impressão do navegador saíram: só o app ZapCakes Print
+  if (prefs.eco !== undefined) { if (prefs.eco && prefs.quality === 'normal') prefs.quality = 'eco'; delete prefs.eco } // chave antiga do modo econômico
+  if (!PRINT_QUALITY[prefs.quality]) prefs.quality = 'normal'
   return prefs
 }
 export function savePrinterPrefs(prefs) {
@@ -72,15 +78,15 @@ const pair = (left, right, w) => {
 
 // sale: { number, soldAt, items: [{ name, qty, soldBy, price, total }], subtotal, discount, total,
 //         payments: [{ method, amount }], change, customerDocument, order: { number, customerName }, registerName, operatorName, offline }
-export function receiptLines(sale, settings, width = 48, eco = false) {
-  const w = receiptColumns(width, eco)
+export function receiptLines(sale, settings, width = 48) {
+  const w = width
   const L = []
   const push = (text, opt = {}) => L.push({ text, ...opt })
   const rule = () => push('-'.repeat(w))
 
   // Cabeçalho: nome da empresa (sempre) + linha configurada
   const company = (settings.companyName || 'ZapCakes').trim()
-  const big = !eco && company.length <= Math.floor(w / 2)
+  const big = company.length <= Math.floor(w / 2)
   for (const t of wrap(company, big ? Math.floor(w / 2) : w)) push(t, { align: 'center', bold: true, big })
   if (settings.receiptHeader) for (const t of wrap(settings.receiptHeader, w)) push(t, { align: 'center' })
   rule()
@@ -105,7 +111,7 @@ export function receiptLines(sale, settings, width = 48, eco = false) {
     push(pair('Subtotal', `R$ ${money(sale.subtotal)}`, w))
     push(pair('Desconto', `-R$ ${money(sale.discount)}`, w))
   }
-  push(pair('TOTAL', `R$ ${money(sale.total)}`, eco ? w : Math.floor(w / 2)), { bold: true, big: !eco })
+  push(pair('TOTAL', `R$ ${money(sale.total)}`, Math.floor(w / 2)), { bold: true, big: true })
   for (const p of sale.payments || []) push(pair(methodName(p.method), `R$ ${money(p.amount)}`, w))
   if (sale.change > 0) push(pair('Troco', `R$ ${money(sale.change)}`, w), { bold: true })
   if (sale.customerDocument) push(`CPF/CNPJ: ${sale.customerDocument}`)
@@ -117,10 +123,10 @@ export function receiptLines(sale, settings, width = 48, eco = false) {
   if (footer.length || qr) rule()
   for (const f of footer) for (const t of wrap(f, w)) push(t, { align: 'center' })
   if (qr) {
-    if (footer.length && !eco) push('')
+    if (footer.length) push('')
     push('', { qr })
   }
-  if (!eco) push('')
+  push('')
   push('Não é documento fiscal', { align: 'center', small: true })
   return L
 }
@@ -145,23 +151,23 @@ const wrapPx = (ctx, text, maxW) => {
 }
 
 // Devolve um canvas (branco e preto, já sem tons de cinza) com o QR à esquerda e o texto à direita
-export function qrBlockCanvas({ url, text }, width = 48, eco = false) {
+export function qrBlockCanvas({ url, text }, width = 48, quality = 'normal') {
   const W = paperDots(width)
   const code = qrcode(0, 'M')
   code.addData(url)
   code.make()
   const n = code.getModuleCount()
-  const target = eco ? (W >= 576 ? 132 : 112) : (W >= 576 ? 168 : 136) // no econômico o QR fica um pouco menor
-  const scale = Math.max(3, Math.floor(target / n))
+  const scale = Math.max(3, Math.floor((W >= 576 ? 168 : 136) / n))
   const size = n * scale
 
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
-  const fontPx = eco ? (W >= 576 ? 20 : 18) : (W >= 576 ? 24 : 20)
+  const fontPx = W >= 576 ? 24 : 20
+  const weight = qualityOf(quality).bold ? 'bold' : 'normal' // nos modos econômicos o texto ao lado do QR sai sem negrito
   const lineH = Math.round(fontPx * 1.25)
   const gap = 18
   const textX = size + gap
-  ctx.font = `bold ${fontPx}px Arial, Helvetica, sans-serif`
+  ctx.font = `${weight} ${fontPx}px Arial, Helvetica, sans-serif`
   const maxLines = Math.max(1, Math.floor(size / lineH))
   let lines = text ? wrapPx(ctx, text, W - textX - 4) : []
   if (lines.length > maxLines) {
@@ -181,7 +187,7 @@ export function qrBlockCanvas({ url, text }, width = 48, eco = false) {
     for (let c = 0; c < n; c++) if (code.isDark(r, c)) ctx.fillRect(qrX + c * scale, r * scale, scale, scale)
   }
   if (lines.length) {
-    ctx.font = `bold ${fontPx}px Arial, Helvetica, sans-serif`
+    ctx.font = `${weight} ${fontPx}px Arial, Helvetica, sans-serif`
     ctx.textBaseline = 'top'
     const top = Math.max(0, Math.round((size - lines.length * lineH) / 2))
     lines.forEach((t, i) => ctx.fillText(t, textX, top + i * lineH + Math.round((lineH - fontPx) / 2)))
@@ -243,32 +249,30 @@ function encode(text) {
   return out
 }
 
-export function toEscPos(lines, width = 48, eco = false) {
+export function toEscPos(lines, width = 48, quality = 'normal') {
+  const q = qualityOf(quality)
   const b = [0x1b, 0x40, 0x1b, 0x74, 3] // inicia + tabela PC860
-  if (eco) {
-    b.push(0x1b, 0x33, ECO.LINE_DOTS) // linhas mais juntas
-    b.push(0x1d, 0x28, 0x4b, 2, 0, 0x31, ECO.DENSITY) // impressão mais clara (térmicas que aceitam GS ( K; as outras ignoram)
-  }
+  if (q.density !== null) b.push(0x1d, 0x28, 0x4b, 2, 0, 0x31, q.density) // impressão mais clara (térmicas que aceitam GS ( K; as outras ignoram)
   let align = -1
   for (const l of lines) {
     if (l.qr) {
       if (align !== 0) { b.push(0x1b, 0x61, 0); align = 0 }
       try {
-        for (const x of rasterBytes(qrBlockCanvas(l.qr, width, eco))) b.push(x)
+        for (const x of rasterBytes(qrBlockCanvas(l.qr, width, quality))) b.push(x)
         b.push(0x0a)
       } catch { /* sem canvas: o cupom sai sem o QR */ }
       continue
     }
     const a = l.align === 'center' ? 1 : l.align === 'right' ? 2 : 0
     if (a !== align) { b.push(0x1b, 0x61, a); align = a }
-    b.push(0x1b, 0x45, l.bold ? 1 : 0) // negrito
-    b.push(0x1d, 0x21, l.big && !eco ? 0x11 : 0x00) // letra dupla
-    b.push(0x1b, 0x4d, l.small || eco ? 1 : 0) // fonte menor (no econômico, o cupom todo)
+    b.push(0x1b, 0x45, l.bold && q.bold ? 1 : 0) // negrito (nos modos econômicos, nunca)
+    b.push(0x1d, 0x21, l.big ? 0x11 : 0x00) // letra dupla
+    b.push(0x1b, 0x4d, l.small ? 1 : 0) // fonte menor
     b.push(...encode(l.text), 0x0a)
   }
   b.push(0x1b, 0x45, 0, 0x1d, 0x21, 0, 0x1b, 0x4d, 0)
-  if (eco) b.push(0x1b, 0x32, 0x1d, 0x28, 0x4b, 2, 0, 0x31, 0) // espaço e densidade normais de novo (o avanço até a lâmina não muda)
-  b.push(0x1b, 0x64, eco ? 2 : 5) // margem no fim (o corte já leva o papel até a lâmina)
+  if (q.density !== null) b.push(0x1d, 0x28, 0x4b, 2, 0, 0x31, 0) // densidade normal de novo
+  b.push(0x1b, 0x64, 5) // avança o papel
   b.push(0x1d, 0x56, 66, 0) // corta
   return new Uint8Array(b)
 }
@@ -295,13 +299,13 @@ function printViaZapCakesPrint(bytes) {
 
 // Imprime o cupom da venda. Devolve uma mensagem de erro (texto) ou null.
 export function printSale(sale, { prefs = readPrinterPrefs(), settings = readReceiptSettings() } = {}) {
-  const lines = receiptLines(sale, settings, prefs.width, prefs.eco)
+  const lines = receiptLines(sale, settings, prefs.width)
   if (isWindows()) {
-    printViaWindowsDriver(toEscPos(lines, prefs.width, prefs.eco))
+    printViaWindowsDriver(toEscPos(lines, prefs.width, prefs.quality))
     return null
   }
   if (!isAndroid()) return 'A impressão do cupom usa o driver ZapCakes Print, disponível para Android e Windows.'
-  printViaZapCakesPrint(toEscPos(lines, prefs.width, prefs.eco))
+  printViaZapCakesPrint(toEscPos(lines, prefs.width, prefs.quality))
   return null
 }
 
