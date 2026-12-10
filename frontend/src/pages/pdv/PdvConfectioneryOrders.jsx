@@ -245,7 +245,7 @@ export function ConfectioneryOrdersModal({ onClose, onPrint, seenId = 0, onSeen 
                       </td>
                       <td className="px-3 py-3 align-top text-center"><StatusBadge status={o.status} /></td>
                       <td className="px-4 py-3 align-top text-right">
-                        <button type="button" onClick={(e) => { e.stopPropagation(); setViewing(o) }} className={openBtn}>Abrir o pedido</button>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setViewing(o) }} className={openBtn}>Abrir</button>
                       </td>
                     </tr>
                   )
@@ -282,7 +282,7 @@ export function ConfectioneryOrdersModal({ onClose, onPrint, seenId = 0, onSeen 
                       <div className="col-span-2"><ListInfo label="Itens" value={itemsText(o)} /></div>
                     </dl>
                     <div className="mt-3 flex items-center justify-end">
-                      <button type="button" onClick={(e) => { e.stopPropagation(); setViewing(o) }} className={openBtn}>Abrir o pedido</button>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); setViewing(o) }} className={openBtn}>Abrir</button>
                     </div>
                   </div>
                 )
