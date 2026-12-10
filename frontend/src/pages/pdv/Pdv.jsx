@@ -50,7 +50,7 @@ const readScale = () => {
 // Caixa (abertura, sangria/suprimento, fechamento) e vendas são gravados no servidor.
 
 // Versão do PDV mostrada no fim do menu principal
-const PDV_VERSION = '1.0.2'
+const PDV_VERSION = '1.0.3'
 
 // Id da venda gerado no PDV: reenviar a mesma venda não duplica
 const newClientId = () => (window.crypto?.randomUUID
