@@ -4,6 +4,7 @@
 // de rede configurada nele, sem janela de impressão.
 import qrcode from 'qrcode-generator'
 import { deflateSync } from 'fflate'
+import receiptFontUrl from '@fontsource/roboto-mono/files/roboto-mono-latin-700-normal.woff2?url'
 import { PAYMENT_METHODS } from './pdvUtils.js'
 
 // ---------------------------------------------------------------------------
@@ -135,6 +136,26 @@ export function receiptLines(sale, settings, width = 48) {
 }
 
 // ---------------------------------------------------------------------------
+// Fonte do cupom desenhado como imagem: vem com o ZapCakes (Roboto Mono negrito), para sair igual em todo aparelho
+// (cada sistema tem fontes diferentes: Consolas no Windows, outra no Android)
+// ---------------------------------------------------------------------------
+const RECEIPT_FONT = 'ZapCakesReceipt'
+const MONO = `"${RECEIPT_FONT}", monospace`
+let fontLoading = null
+export function loadReceiptFont() {
+  if (typeof document === 'undefined' || typeof FontFace === 'undefined') return Promise.resolve(false)
+  if (!fontLoading) {
+    const face = new FontFace(RECEIPT_FONT, `url(${receiptFontUrl})`, { weight: '700' })
+    fontLoading = face.load().then((f) => { document.fonts.add(f); return true }).catch(() => { fontLoading = null; return false })
+  }
+  return fontLoading
+}
+const receiptFontReady = () => {
+  try { return document.fonts.check(`700 20px "${RECEIPT_FONT}"`) } catch { return false }
+}
+loadReceiptFont() // já carrega ao abrir o PDV (e fica no cache para funcionar sem internet)
+
+// ---------------------------------------------------------------------------
 // QR Code da loja com o texto ao lado: desenhado como imagem na largura do papel
 // (a térmica não põe texto ao lado do QR dela, então sai tudo como imagem preto e branco)
 // ---------------------------------------------------------------------------
@@ -166,11 +187,10 @@ export function qrBlockCanvas({ url, text }, width = 48, quality = 'normal') {
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
   const fontPx = W >= 576 ? 24 : 20
-  const weight = 'bold'
   const lineH = Math.round(fontPx * 1.25)
   const gap = 18
   const textX = size + gap
-  ctx.font = `${weight} ${fontPx}px Arial, Helvetica, sans-serif`
+  ctx.font = `bold ${fontPx}px ${MONO}`
   const maxLines = Math.max(1, Math.floor(size / lineH))
   let lines = text ? wrapPx(ctx, text, W - textX - 4) : []
   if (lines.length > maxLines) {
@@ -190,7 +210,7 @@ export function qrBlockCanvas({ url, text }, width = 48, quality = 'normal') {
     for (let c = 0; c < n; c++) if (code.isDark(r, c)) ctx.fillRect(qrX + c * scale, r * scale, scale, scale)
   }
   if (lines.length) {
-    ctx.font = `${weight} ${fontPx}px Arial, Helvetica, sans-serif`
+    ctx.font = `bold ${fontPx}px ${MONO}`
     ctx.textBaseline = 'top'
     const top = Math.max(0, Math.round((size - lines.length * lineH) / 2))
     lines.forEach((t, i) => ctx.fillText(t, textX, top + i * lineH + Math.round((lineH - fontPx) / 2)))
@@ -226,7 +246,6 @@ function thinDots(d, W, H, dots, x0 = 0) {
 // fonte A = 12 x 24 pontos, fonte B (small) = 9 pontos de largura, letra dupla = 24 x 48, 30 pontos por linha
 // ---------------------------------------------------------------------------
 const LINE_DOTS = 30
-const MONO = '"Consolas", "Courier New", "DejaVu Sans Mono", "Droid Sans Mono", monospace'
 
 export function receiptCanvas(lines, width = 48, quality = 'normal') {
   const W = paperDots(width)
@@ -403,13 +422,16 @@ function printViaZapCakesPrint(bytes) {
 
 // Imprime o cupom da venda. Devolve uma mensagem de erro (texto) ou null.
 export function printSale(sale, { prefs = readPrinterPrefs(), settings = readReceiptSettings() } = {}) {
+  if (!isWindows() && !isAndroid()) return 'A impressão do cupom usa o driver ZapCakes Print, disponível para Android e Windows.'
   const lines = receiptLines(sale, settings, prefs.width)
-  if (isWindows()) {
-    printViaWindowsDriver(toEscPos(lines, prefs.width, prefs.quality))
-    return null
+  const send = () => {
+    const bytes = toEscPos(lines, prefs.width, prefs.quality)
+    if (isWindows()) printViaWindowsDriver(bytes)
+    else printViaZapCakesPrint(bytes)
   }
-  if (!isAndroid()) return 'A impressão do cupom usa o driver ZapCakes Print, disponível para Android e Windows.'
-  printViaZapCakesPrint(toEscPos(lines, prefs.width, prefs.quality))
+  // A imagem do cupom (QR e modos econômicos) usa a fonte do ZapCakes: se ainda não carregou, espera um instante
+  if (receiptFontReady()) send()
+  else loadReceiptFont().finally(send)
   return null
 }
 

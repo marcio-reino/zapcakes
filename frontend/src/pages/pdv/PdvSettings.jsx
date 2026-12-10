@@ -6,7 +6,7 @@ import {
 import api from '../../services/api.js'
 import {
   readPrinterPrefs, savePrinterPrefs, readReceiptSettings, saveReceiptSettings, receiptLines, printSale, sampleSale, isAndroid, isWindows,
-  qrBlockCanvas, PRINT_QUALITY,
+  qrBlockCanvas, PRINT_QUALITY, loadReceiptFont,
 } from './pdvPrinter.js'
 
 // Central de configurações do PDV: menu lateral (mesmo estilo do painel) + conteúdo de cada seção.
@@ -364,9 +364,11 @@ function Switch({ checked, onChange, label }) {
 const PREVIEW_TONE = { normal: { text: 'text-black', img: '' }, eco: { text: 'text-gray-600', img: 'opacity-75' }, max: { text: 'text-gray-400', img: 'opacity-50' } }
 
 function QrPreview({ qr, width, quality }) {
+  const [fontOk, setFontOk] = useState(false)
+  useEffect(() => { loadReceiptFont().then(setFontOk) }, [])
   const src = useMemo(() => {
     try { return qrBlockCanvas(qr, width, quality).toDataURL() } catch { return null }
-  }, [qr.url, qr.text, width, quality])
+  }, [qr.url, qr.text, width, quality, fontOk])
   if (!src) return null
   return <img src={src} alt="QR Code da loja online" style={{ width: `${width}ch`, imageRendering: 'pixelated' }} className={`block ${PREVIEW_TONE[quality]?.img || ''}`} />
 }
