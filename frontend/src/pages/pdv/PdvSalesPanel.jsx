@@ -1,18 +1,26 @@
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
-import { FiX, FiChevronDown, FiChevronUp, FiSlash, FiArrowUpCircle, FiArrowDownCircle, FiPrinter, FiCloudOff } from 'react-icons/fi'
+import { FiX, FiChevronDown, FiChevronUp, FiSlash, FiArrowUpCircle, FiArrowDownCircle, FiPrinter, FiCloudOff, FiTruck, FiCalendar, FiPhone, FiMessageSquare } from 'react-icons/fi'
+import { LuCake } from 'react-icons/lu'
 import api from '../../services/api.js'
 import { PAYMENT_METHODS, brl, kg } from './pdvUtils.js'
 import { showCachedThenFetch, cacheTime } from './pdvCache.js'
 
 const timeOf = (d) => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 const methodName = (id) => PAYMENT_METHODS.find((m) => m.id === id)?.short || id
+const orderNo = (n) => `#${String(n).padStart(5, '0')}`
+const ORDER_STATUS = {
+  PENDING: 'Pendente', RESERVATION: 'Reserva', CONFIRMED: 'Confirmado', PREPARING: 'Preparando',
+  READY: 'Pronto', DELIVERED: 'Entregue', CANCELLED: 'Cancelado',
+}
 
-// Movimentação do caixa: vendas (com detalhe dos itens e cancelamento com motivo), sangrias e suprimentos,
+// Movimentação do caixa: vendas (com detalhe dos itens e cancelamento com motivo), sangrias, suprimentos
+// e os pedidos da confeitaria feitos enquanto o caixa esteve aberto (em todos os caixas),
 // todos juntos por horário, do mais recente para o mais antigo
-export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChanged, title, onPrint }) {
+export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChanged, title, onPrint, onPrintOrder }) {
   const [sales, setSales] = useState(null)
   const [movements, setMovements] = useState([])
+  const [orders, setOrders] = useState([]) // pedidos da confeitaria (site, WhatsApp, painel)
   const [offlineAt, setOfflineAt] = useState(null) // sem internet: cópia guardada no aparelho
   const [open, setOpen] = useState(null)
   const [cancelling, setCancelling] = useState(null) // { id, reason }
@@ -27,6 +35,8 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
           setOfflineAt(r.offline ? r.at : null)
         }),
         showCachedThenFetch(`session.${sessionId}`, `/pdv/session/${sessionId}`, null, (r) => setMovements(r.data.movements || [])),
+        // Pedidos da confeitaria: se falhar, o resto da movimentação aparece do mesmo jeito
+        showCachedThenFetch(`orders.${sessionId}`, `/pdv/session/${sessionId}/orders`, null, (r) => setOrders(r.data || [])).catch(() => {}),
       ])
     } catch {
       setSales((s) => s || [])
@@ -66,6 +76,7 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
   const timeline = sales === null ? [] : [
     ...sales.map((sale) => ({ kind: 'sale', at: new Date(sale.soldAt).getTime(), sale })),
     ...movements.map((mv) => ({ kind: 'movement', at: new Date(mv.createdAt).getTime(), mv })),
+    ...orders.map((order) => ({ kind: 'order', at: new Date(order.createdAt).getTime(), order })),
   ].sort((a, b) => b.at - a.at)
 
   return (
@@ -83,6 +94,7 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
               {completed.length} {completed.length === 1 ? 'venda' : 'vendas'} · {brl(total)}
               {sangrias > 0 && <span className="text-red-600 dark:text-red-400"> · sangrias −{brl(sangrias)}</span>}
               {suprimentos > 0 && <span className="text-green-700 dark:text-green-400"> · suprimentos +{brl(suprimentos)}</span>}
+              {orders.length > 0 && <span className="text-violet-700 dark:text-violet-300"> · {orders.length} {orders.length === 1 ? 'pedido' : 'pedidos'} da confeitaria</span>}
             </p>
           </div>
           <button onClick={onClose} className="p-2 -mr-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700" aria-label="Fechar"><FiX size={22} /></button>
@@ -130,6 +142,10 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
                   </div>
                 </div>
               )
+            }
+            if (entry.kind === 'order') {
+              const o = entry.order
+              return <OrderCard key={`o${o.id}`} order={o} expanded={open === `o${o.id}`} onToggle={() => setOpen(open === `o${o.id}` ? null : `o${o.id}`)} onPrint={onPrintOrder} />
             }
             const s = entry.sale
             const cancelled = s.status === 'CANCELLED'
@@ -191,6 +207,87 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
           })}
         </div>
       </aside>
+    </div>
+  )
+}
+
+// Pedido da confeitaria (site, WhatsApp, painel): cartão em violeta, diferente das vendas do PDV.
+// Aberto mostra um resumo sem valores: itens, adicionais, fotos de inspiração com o tema, entrega e observações.
+function OrderCard({ order: o, expanded, onToggle, onPrint }) {
+  const cancelled = o.status === 'CANCELLED'
+  const pics = o.items.flatMap((it) => it.attachments || [])
+  return (
+    <div className={`rounded-xl shadow-sm border border-violet-200 dark:border-violet-800 border-l-4 ${cancelled ? 'border-l-gray-300 opacity-70 bg-white dark:bg-gray-800' : 'border-l-violet-500 bg-violet-50 dark:bg-violet-950/40'}`}>
+      <button onClick={onToggle} className="w-full flex items-center gap-3 p-4 text-left">
+        <LuCake className="shrink-0 text-violet-600 dark:text-violet-300" size={18} />
+        <span className="text-sm text-gray-500 tabular-nums">{timeOf(o.createdAt)}</span>
+        <span className="flex-1 min-w-0 text-sm truncate">
+          <b className="text-violet-800 dark:text-violet-200">Pedido {orderNo(o.number)}</b>
+          <span className="text-gray-600 dark:text-gray-300"> · {o.customerName}</span>
+        </span>
+        {pics.length > 0 && <span className="hidden sm:inline shrink-0 text-xs text-violet-700 dark:text-violet-300">{pics.length} {pics.length === 1 ? 'foto' : 'fotos'}</span>}
+        <span className={`shrink-0 text-xs font-semibold px-2 py-0.5 rounded-full ${cancelled ? 'bg-gray-200 dark:bg-gray-700' : 'bg-violet-600 text-white'}`}>
+          {cancelled ? 'Cancelado' : 'Confeitaria'}
+        </span>
+        {expanded ? <FiChevronUp className="text-gray-400" /> : <FiChevronDown className="text-gray-400" />}
+      </button>
+
+      {expanded && (
+        <div className="px-4 pb-4 space-y-3 text-sm">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 pt-3 border-t border-violet-200 dark:border-violet-800 text-gray-600 dark:text-gray-300">
+            <span>Situação: <b>{ORDER_STATUS[o.status] || o.status}</b></span>
+            {o.customerPhone && <span className="inline-flex items-center gap-1"><FiPhone size={12} /> {o.customerPhone}</span>}
+            {o.deliveryType && (
+              <span className="inline-flex items-center gap-1">
+                <FiTruck size={12} /> {o.deliveryType === 'ENTREGA' ? 'Entrega' : 'Retirada'}
+                {o.deliveryType === 'ENTREGA' && o.deliveryAddress && ` · ${o.deliveryAddress}`}
+              </span>
+            )}
+            {o.estimatedDeliveryDate && <span className="inline-flex items-center gap-1"><FiCalendar size={12} /> Previsão: <b>{o.estimatedDeliveryDate}</b></span>}
+          </div>
+
+          <ul className="space-y-3">
+            {o.items.map((it) => (
+              <li key={it.id} className="rounded-lg bg-white dark:bg-gray-800 p-3">
+                <p className="font-semibold">{it.quantity}× {it.name}</p>
+                {it.additionals?.length > 0 && (
+                  <ul className="mt-1 pl-3 border-l-2 border-violet-200 dark:border-violet-800 text-gray-600 dark:text-gray-300">
+                    {it.additionals.map((a) => <li key={a.id}>+ {a.description}{a.quantity > 1 ? ` (${a.quantity}×)` : ''}</li>)}
+                  </ul>
+                )}
+                {it.attachments?.length > 0 && (
+                  <div className="mt-2">
+                    <p className="text-xs font-semibold text-violet-700 dark:text-violet-300 mb-1.5">Fotos de inspiração e temas</p>
+                    <div className="flex flex-wrap gap-3">
+                      {it.attachments.map((a) => (
+                        <a key={a.id} href={a.imageUrl} target="_blank" rel="noopener noreferrer" className="w-24 group" title="Abrir a foto">
+                          <img src={a.imageUrl} alt={a.description || 'Foto de inspiração'} loading="lazy"
+                            className="w-24 h-24 rounded-lg object-cover border-2 border-violet-200 dark:border-violet-700 group-hover:opacity-80" />
+                          {a.description && <span className="mt-1 block text-xs leading-snug text-gray-600 dark:text-gray-300 line-clamp-3">{a.description}</span>}
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+
+          {o.notes && (
+            <div>
+              <p className="flex items-center gap-1 text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1"><FiMessageSquare size={12} /> Observações do cliente</p>
+              <p className="whitespace-pre-line rounded-lg bg-white dark:bg-gray-800 px-3 py-2 text-gray-700 dark:text-gray-200">{o.notes}</p>
+            </div>
+          )}
+
+          {onPrint && (
+            <div className="flex items-center justify-end gap-3">
+              <span className="text-xs text-gray-500">Imprime sem os valores</span>
+              <button onClick={() => onPrint(o)} className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-semibold shadow-sm"><FiPrinter size={16} /> Imprimir</button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

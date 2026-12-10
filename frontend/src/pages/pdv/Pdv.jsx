@@ -14,7 +14,7 @@ import { PAYMENT_METHODS, brl, kg, round2, parseScaleLabel, categoryColor, match
 import { PaymentModal, WeightModal, CashMoveModal, METHOD_ICONS } from './PdvModals.jsx'
 import { CameraOverlay } from './PdvCamera.jsx'
 import { buildIndex } from './pdvVision.js'
-import { printSale, readPrinterPrefs, saveReceiptSettings } from './pdvPrinter.js'
+import { printSale, printOrder, readPrinterPrefs, saveReceiptSettings } from './pdvPrinter.js'
 import { setCacheUser, refreshOfflineCopies } from './pdvCache.js'
 import { OpenCashScreen, CloseCashScreen } from './PdvCashScreens.jsx'
 import { PdvProductForm } from './PdvProductForm.jsx'
@@ -415,6 +415,15 @@ export default function Pdv() {
     api.get('/pdv/settings').then(({ data }) => saveReceiptSettings(data)).catch(() => { /* fica o que está guardado */ })
   }, [])
   const lastReceiptRef = useRef(null)
+  // Pedido da confeitaria: sai sem os valores
+  function printConfectioneryOrder(order) {
+    try {
+      const err = printOrder(order)
+      if (err) toast.error(err)
+    } catch {
+      toast.error('Não foi possível imprimir o pedido')
+    }
+  }
   function printReceipt(sale) {
     if (!sale) return
     try {
@@ -1057,6 +1066,7 @@ export default function Pdv() {
             sessionId={sid}
             title={modal.title}
             onPrint={(sale) => printReceipt(receiptFromSaved(sale, modal.title || session?.register?.name, mine ? session?.operatorName : null))}
+            onPrintOrder={printConfectioneryOrder}
             queue={mine ? sync.queue : []}
             onDiscard={sync.discard}
             onClose={() => (modal.back ? setModal(modal.back) : closeModal())}

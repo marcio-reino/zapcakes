@@ -170,6 +170,47 @@ export class PdvCashController {
     return sales.map(presentSale)
   }
 
+  // Pedidos da confeitaria (site, WhatsApp, painel) feitos enquanto este caixa esteve aberto. Aparecem em todos os caixas.
+  // Os pedidos criados por uma venda do PDV já aparecem na própria venda e ficam de fora.
+  async orders(request, reply) {
+    const session = await loadSession(request.user.id, request.params.id)
+    if (!session) return reply.status(404).send({ error: 'Caixa não encontrado' })
+    const orders = await prisma.order.findMany({
+      where: { userId: request.user.id, sale: { is: null }, createdAt: { gte: session.openedAt, lte: session.closedAt || new Date() } },
+      include: {
+        items: {
+          include: {
+            product: { select: { name: true } },
+            attachments: { select: { id: true, imageUrl: true, description: true } },
+            additionals: { select: { id: true, description: true, quantity: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    })
+    // Resumo sem valores: o caixa só confere o que foi pedido
+    return orders.map((o) => ({
+      id: o.id,
+      number: o.orderNumber,
+      status: o.status,
+      createdAt: o.createdAt,
+      customerName: o.customerName,
+      customerPhone: o.customerPhone,
+      deliveryType: o.deliveryType,
+      deliveryAddress: o.deliveryAddress,
+      estimatedDeliveryDate: o.estimatedDeliveryDate,
+      notes: o.notes,
+      items: o.items.map((i) => ({
+        id: i.id,
+        name: i.product?.name || 'Produto',
+        quantity: i.quantity,
+        additionals: i.additionals.map((a) => ({ id: a.id, description: a.description, quantity: a.quantity })),
+        attachments: i.attachments.map((a) => ({ id: a.id, imageUrl: a.imageUrl, description: a.description })),
+      })),
+    }))
+  }
+
   // Grava a venda. Reenviar a mesma venda (mesmo clientId) devolve a já gravada, sem duplicar.
   async createSale(request, reply) {
     const userId = request.user.id

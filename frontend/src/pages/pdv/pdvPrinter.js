@@ -135,6 +135,48 @@ export function receiptLines(sale, settings, width = 48) {
   return L
 }
 
+// Pedido da confeitaria (site, WhatsApp, painel): ficha para a produção e a entrega, SEM valores.
+// order: { number, createdAt, status, customerName, customerPhone, deliveryType, deliveryAddress, estimatedDeliveryDate, notes,
+//          items: [{ name, quantity, additionals: [{ description, quantity }], attachments: [{ imageUrl, description }] }] }
+export function orderLines(order, settings, width = 48) {
+  const w = width
+  const L = []
+  const push = (text, opt = {}) => L.push({ text, ...opt })
+  const rule = () => push('-'.repeat(w))
+
+  const company = (settings.companyName || 'ZapCakes').trim()
+  for (const t of wrap(company, w)) push(t, { align: 'center', bold: true })
+  rule()
+  push(`PEDIDO #${String(order.number).padStart(5, '0')}`, { align: 'center', bold: true, big: true })
+  push('Pedido da confeitaria', { align: 'center' })
+  rule()
+
+  const when = new Date(order.createdAt || Date.now())
+  push(pair('Feito em', `${when.toLocaleDateString('pt-BR')} ${when.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`, w))
+  for (const t of wrap(`Cliente: ${order.customerName || '-'}`, w)) push(t, { bold: true })
+  if (order.customerPhone) push(`Telefone: ${order.customerPhone}`)
+  if (order.deliveryType) push(order.deliveryType === 'ENTREGA' ? 'Entrega' : 'Retirada na loja', { bold: true })
+  if (order.deliveryType === 'ENTREGA' && order.deliveryAddress) for (const t of wrap(order.deliveryAddress, w)) push(t)
+  if (order.estimatedDeliveryDate) for (const t of wrap(`Previsão: ${order.estimatedDeliveryDate}`, w)) push(t, { bold: true })
+  rule()
+
+  for (const it of order.items || []) {
+    for (const t of wrap(`${it.quantity}x ${it.name}`, w)) push(t, { bold: true })
+    for (const a of it.additionals || []) for (const t of wrap(`+ ${a.description}${a.quantity > 1 ? ` (${a.quantity}x)` : ''}`, w - 2)) push(`  ${t}`)
+    const pics = it.attachments || []
+    for (const a of pics) if (a.description && a.description.trim()) for (const t of wrap(`Tema: ${a.description.trim()}`, w - 2)) push(`  ${t}`)
+    if (pics.length) push(`  ${pics.length} ${pics.length === 1 ? 'foto' : 'fotos'} de inspiração no pedido`)
+  }
+
+  if (order.notes && order.notes.trim()) {
+    rule()
+    push('Observações', { bold: true })
+    for (const p of order.notes.trim().split(/\n+/)) for (const t of wrap(p, w)) push(t)
+  }
+  push('')
+  return L
+}
+
 // ---------------------------------------------------------------------------
 // Fonte do cupom desenhado como imagem: vem com o ZapCakes (Roboto Mono negrito), para sair igual em todo aparelho
 // (cada sistema tem fontes diferentes: Consolas no Windows, outra no Android)
@@ -423,7 +465,18 @@ function printViaZapCakesPrint(bytes) {
 // Imprime o cupom da venda. Devolve uma mensagem de erro (texto) ou null.
 export function printSale(sale, { prefs = readPrinterPrefs(), settings = readReceiptSettings() } = {}) {
   if (!isWindows() && !isAndroid()) return 'A impressão do cupom usa o driver ZapCakes Print, disponível para Android e Windows.'
-  const lines = receiptLines(sale, settings, prefs.width)
+  printLines(receiptLines(sale, settings, prefs.width), prefs)
+  return null
+}
+
+// Imprime o pedido da confeitaria, sem valores. Devolve uma mensagem de erro (texto) ou null.
+export function printOrder(order, { prefs = readPrinterPrefs(), settings = readReceiptSettings() } = {}) {
+  if (!isWindows() && !isAndroid()) return 'A impressão usa o driver ZapCakes Print, disponível para Android e Windows.'
+  printLines(orderLines(order, settings, prefs.width), prefs)
+  return null
+}
+
+function printLines(lines, prefs) {
   const send = () => {
     const bytes = toEscPos(lines, prefs.width, prefs.quality)
     if (isWindows()) printViaWindowsDriver(bytes)
@@ -432,7 +485,6 @@ export function printSale(sale, { prefs = readPrinterPrefs(), settings = readRec
   // A imagem do cupom (QR e modos econômicos) usa a fonte do ZapCakes: se ainda não carregou, espera um instante
   if (receiptFontReady()) send()
   else loadReceiptFont().finally(send)
-  return null
 }
 
 // Venda de exemplo para o "Imprimir teste" e a prévia das Configurações
