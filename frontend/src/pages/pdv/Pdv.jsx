@@ -234,6 +234,32 @@ export default function Pdv() {
       return !v
     })
   }, [])
+  // Barra de atalhos (F2, F9, F10, Esc): só com teclado físico. Automático = PC com mouse, ou tablet depois que
+  // alguém usar um teclado de verdade (leitor de código de barras e teclado da tela não contam). Por aparelho.
+  const [kbPref, setKbPref] = useState(() => { try { return localStorage.getItem('pdv.shortcuts') || 'auto' } catch { return 'auto' } })
+  const [kbSeen, setKbSeen] = useState(() => {
+    try { if (localStorage.getItem('pdv.keyboardSeen') === '1') return true } catch { /* sem armazenamento */ }
+    return window.matchMedia?.('(hover: hover) and (pointer: fine)').matches || false
+  })
+  useEffect(() => {
+    if (kbSeen) return undefined
+    function onKey(e) {
+      if (e.isComposing || e.keyCode === 229 || !e.key || e.key === 'Unidentified') return // teclado da tela
+      if (/^[0-9]$/.test(e.key) || e.key === 'Enter' || e.key === 'Shift') return // leitor de código de barras
+      if (/^(F\d{1,2}|Escape|Tab|Arrow\w+|Backspace|Delete|[a-zA-Z])$/.test(e.key)) {
+        setKbSeen(true)
+        try { localStorage.setItem('pdv.keyboardSeen', '1') } catch { /* sem armazenamento */ }
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [kbSeen])
+  const changeKbPref = (v) => {
+    setKbPref(v)
+    try { localStorage.setItem('pdv.shortcuts', v) } catch { /* sem armazenamento */ }
+  }
+  const showShortcuts = kbPref === 'on' || (kbPref === 'auto' && kbSeen)
+
   // Escala: o tamanho base do texto (rem) muda só enquanto o PDV está aberto; tudo cresce junto
   const [scale, setScaleState] = useState(readScale)
   const setScale = useCallback((v) => {
@@ -843,13 +869,15 @@ export default function Pdv() {
               </div>
             )}
 
-            {/* Atalhos (só com teclado, no PC) */}
-            <div className="hidden lg:flex shrink-0 flex-wrap gap-x-6 gap-y-1 px-5 py-2.5 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-400">
+            {/* Atalhos: só com teclado físico (PC ou tablet com teclado) */}
+            {showShortcuts && (
+            <div className="hidden md:flex shrink-0 flex-wrap gap-x-6 gap-y-1 px-5 py-2.5 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-400">
               <Shortcut k="F2" label="Buscar" />
               <Shortcut k="F9" label="Remover último item" />
               <Shortcut k="F10" label="Cobrar" />
               <Shortcut k="Esc" label="Limpar" />
             </div>
+            )}
           </section>
 
           {/* ---------------- Painel lateral ---------------- */}
@@ -1016,7 +1044,7 @@ export default function Pdv() {
       )}
       {modal?.type === 'install' && <InstallHelpModal platform={app.platform} onClose={closeModal} />}
       {modal?.type === 'settings' && (
-        <SettingsModal app={app} dark={dark} onToggleTheme={toggleTheme} onClose={closeModal} vkEnabled={vkEnabled} onToggleVk={toggleVk}
+        <SettingsModal app={app} dark={dark} onToggleTheme={toggleTheme} onClose={closeModal} vkEnabled={vkEnabled} onToggleVk={toggleVk} kbPref={kbPref} onKbPref={changeKbPref}
           scale={scale} scales={PDV_SCALES} onScale={setScale}
           onInstall={async () => { const r = await app.install(); if (r === null) setModal({ type: 'install' }); else if (r) toast.success('PDV instalado') }} />
       )}

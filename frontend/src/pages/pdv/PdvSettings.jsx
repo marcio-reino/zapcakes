@@ -27,7 +27,7 @@ const fmtDoc = (d) => {
 }
 const dateBr = (d) => (d ? new Date(d).toLocaleDateString('pt-BR') : '')
 
-export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk, scale, scales, onScale }) {
+export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk, scale, scales, onScale, kbPref, onKbPref }) {
   const [section, setSection] = useState(FIRST_SECTION)
 
   useEffect(() => {
@@ -73,7 +73,7 @@ export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall, vk
           <div className="flex-1 min-h-0 overflow-y-auto px-5 md:px-8 pb-8">
             {section === 'certificate' && <CertificateSection />}
             {section === 'printer' && <PrinterSection />}
-            {section === 'app' && <AppSection app={app} dark={dark} onToggleTheme={onToggleTheme} onInstall={onInstall} vkEnabled={vkEnabled} onToggleVk={onToggleVk} scale={scale} scales={scales} onScale={onScale} />}
+            {section === 'app' && <AppSection app={app} dark={dark} onToggleTheme={onToggleTheme} onInstall={onInstall} vkEnabled={vkEnabled} onToggleVk={onToggleVk} scale={scale} scales={scales} onScale={onScale} kbPref={kbPref} onKbPref={onKbPref} />}
           </div>
         </main>
       </div>
@@ -254,7 +254,7 @@ function CertificateForm({ replacing, onCancel, onSaved }) {
 // ---------------------------------------------------------------------------
 // Aplicativo (instalar e tema)
 // ---------------------------------------------------------------------------
-function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk, scale = 100, scales = [], onScale }) {
+function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk, scale = 100, scales = [], onScale, kbPref = 'auto', onKbPref }) {
   return (
     <section className="space-y-6 max-w-2xl">
       <div>
@@ -317,6 +317,21 @@ function AppSection({ app, dark, onToggleTheme, onInstall, vkEnabled, onToggleVk
             className={`relative shrink-0 w-12 h-7 rounded-full transition-colors ${vkEnabled ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-600'}`}>
             <span className={`absolute top-0.5 left-0.5 w-6 h-6 bg-white rounded-full shadow transition-transform ${vkEnabled ? 'translate-x-5' : ''}`} />
           </button>
+        </div>
+        <div className="p-4 md:p-5">
+          <p className="font-semibold text-gray-900 dark:text-white">Barra de atalhos do teclado</p>
+          <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">
+            F2 Buscar, F9 Remover último item, F10 Cobrar e Esc Limpar, no rodapé. Só faz sentido com teclado físico. Vale só para este aparelho.
+          </p>
+          <div className="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Barra de atalhos do teclado">
+            {[['auto', 'Automático', 'com teclado físico'], ['on', 'Mostrar', 'sempre'], ['off', 'Esconder', 'nunca']].map(([v, label, hint]) => (
+              <button key={v} type="button" role="radio" aria-checked={kbPref === v} onClick={() => onKbPref?.(v)}
+                className={`py-2.5 rounded-lg border-2 font-semibold ${kbPref === v ? 'border-green-600 bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-green-400'}`}>
+                {label}
+                <span className="block text-[11px] font-normal opacity-70 leading-tight">{hint}</span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </section>
