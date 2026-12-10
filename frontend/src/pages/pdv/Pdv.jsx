@@ -15,6 +15,7 @@ import { PaymentModal, WeightModal, CashMoveModal, METHOD_ICONS } from './PdvMod
 import { CameraOverlay } from './PdvCamera.jsx'
 import { buildIndex } from './pdvVision.js'
 import { printSale, readPrinterPrefs, saveReceiptSettings } from './pdvPrinter.js'
+import { setCacheUser, refreshOfflineCopies } from './pdvCache.js'
 import { OpenCashScreen, CloseCashScreen } from './PdvCashScreens.jsx'
 import { PdvProductForm } from './PdvProductForm.jsx'
 import { PdvInvoiceImport } from './PdvInvoiceImport.jsx'
@@ -148,6 +149,18 @@ export default function Pdv() {
     }
   }, [sessionKey, readRegister, saveRegister])
 
+  // Cópias para usar sem internet (Caixas, Movimentação do caixa e os últimos 20 registros do Log):
+  // baixadas ao abrir, a cada 5 minutos e quando a internet volta
+  setCacheUser(user?.id)
+  const sessionIdForCache = session?.id
+  useEffect(() => {
+    const refresh = () => { if (navigator.onLine) refreshOfflineCopies(sessionIdForCache) }
+    refresh()
+    const timer = setInterval(refresh, 5 * 60 * 1000)
+    window.addEventListener('online', refresh)
+    return () => { clearInterval(timer); window.removeEventListener('online', refresh) }
+  }, [sessionIdForCache])
+
   // O servidor grava no Log do PDV quem fez cada operação: manda o caixa aberto deste aparelho
   const sessionIdForLog = session?.id
   useEffect(() => {
@@ -159,6 +172,7 @@ export default function Pdv() {
   // Fila de vendas sem internet
   const sync = usePdvSync(user?.id, (payload) => api.post('/pdv/sales', payload), (sent) => {
     toast.success(`${sent} ${sent === 1 ? 'venda enviada' : 'vendas enviadas'} ao servidor`)
+    refreshOfflineCopies(sessionIdForCache) // o Log e a movimentação já trazem as vendas enviadas
   })
 
   // App instalável e abrindo sem internet (só no PDV)
@@ -988,7 +1002,7 @@ export default function Pdv() {
         <ProductsModal categories={categories} onClose={closeModal} onChanged={reload} onRefreshCatalog={reload} />
       )}
       {modal?.type === 'suppliers' && <SuppliersModal onClose={closeModal} />}
-      {modal?.type === 'logs' && <LogsModal onClose={closeModal} />}
+      {modal?.type === 'logs' && <LogsModal onClose={closeModal} pending={sync.queue} session={session} />}
       {modal?.type === 'invoice' && (
         <PdvInvoiceImport onClose={closeModal} onPosted={() => { reload(); reloadPayables() }} />
       )}

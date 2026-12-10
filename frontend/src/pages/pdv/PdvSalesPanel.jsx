@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
-import { FiX, FiChevronDown, FiChevronUp, FiSlash, FiArrowUpCircle, FiArrowDownCircle, FiPrinter } from 'react-icons/fi'
+import { FiX, FiChevronDown, FiChevronUp, FiSlash, FiArrowUpCircle, FiArrowDownCircle, FiPrinter, FiCloudOff } from 'react-icons/fi'
 import api from '../../services/api.js'
 import { PAYMENT_METHODS, brl, kg } from './pdvUtils.js'
+import { cachedGet, cacheTime } from './pdvCache.js'
 
 const timeOf = (d) => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 const methodName = (id) => PAYMENT_METHODS.find((m) => m.id === id)?.short || id
@@ -12,6 +13,7 @@ const methodName = (id) => PAYMENT_METHODS.find((m) => m.id === id)?.short || id
 export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChanged, title, onPrint }) {
   const [sales, setSales] = useState(null)
   const [movements, setMovements] = useState([])
+  const [offlineAt, setOfflineAt] = useState(null) // sem internet: cópia guardada no aparelho
   const [open, setOpen] = useState(null)
   const [cancelling, setCancelling] = useState(null) // { id, reason }
   const [busy, setBusy] = useState(false)
@@ -19,14 +21,15 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
   const load = useCallback(async () => {
     try {
       const [salesRes, sessionRes] = await Promise.all([
-        api.get(`/pdv/session/${sessionId}/sales`),
-        api.get(`/pdv/session/${sessionId}`),
+        cachedGet(`sales.${sessionId}`, `/pdv/session/${sessionId}/sales`),
+        cachedGet(`session.${sessionId}`, `/pdv/session/${sessionId}`),
       ])
       setSales(salesRes.data)
       setMovements(sessionRes.data.movements || [])
+      setOfflineAt(salesRes.offline || sessionRes.offline ? Math.min(salesRes.at, sessionRes.at) : null)
     } catch {
       setSales((s) => s || [])
-      toast.error('Erro ao carregar a movimentação do caixa')
+      toast.error(navigator.onLine ? 'Erro ao carregar a movimentação do caixa' : 'Sem internet e sem cópia deste caixa no aparelho')
     }
   }, [sessionId])
 
@@ -39,6 +42,7 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
 
   async function cancel() {
     if (!cancelling?.reason.trim()) return toast.error('Informe o motivo')
+    if (!navigator.onLine || offlineAt) return toast.error('Sem internet: o cancelamento precisa de conexão. Tente quando ela voltar.')
     setBusy(true)
     try {
       await api.post(`/pdv/sales/${cancelling.id}/cancel`, { reason: cancelling.reason })
@@ -69,6 +73,11 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
         <header className="shrink-0 flex items-center justify-between px-5 py-4 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
           <div>
             <h2 className="text-lg font-bold">Movimentação · {title || 'este caixa'}</h2>
+            {offlineAt && (
+              <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+                <FiCloudOff /> Sem internet · dados de {cacheTime(offlineAt)}
+              </p>
+            )}
             <p className="text-xs text-gray-500 dark:text-gray-400">
               {completed.length} {completed.length === 1 ? 'venda' : 'vendas'} · {brl(total)}
               {sangrias > 0 && <span className="text-red-600 dark:text-red-400"> · sangrias −{brl(sangrias)}</span>}

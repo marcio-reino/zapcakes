@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
-import { FiX, FiPlus, FiEdit2, FiPower, FiChevronRight, FiMonitor } from 'react-icons/fi'
+import { FiX, FiPlus, FiEdit2, FiPower, FiChevronRight, FiMonitor, FiCloudOff } from 'react-icons/fi'
 import api from '../../services/api.js'
 import { brl } from './pdvUtils.js'
 import { usePasswordConfirm } from './PdvPasswordConfirm.jsx'
+import { cachedGet, cacheTime } from './pdvCache.js'
 
 // Caixas do PDV: cadastro (novo, renomear, desativar/ativar; caixa nunca é excluído) e situação de cada um.
 // Tocar num caixa abre o resumo das vendas do caixa aberto (ou do último, se estiver fechado).
@@ -18,16 +19,24 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
   const [editing, setEditing] = useState(null) // { id, name }
   const [busy, setBusy] = useState(false)
   const [passwordEl, askPassword] = usePasswordConfirm()
+  const [offlineAt, setOfflineAt] = useState(null) // sem internet: mostra a cópia guardada no aparelho
 
   const load = useCallback(async () => {
     try {
-      const { data } = await api.get('/pdv/registers')
-      setList(data)
+      const r = await cachedGet('registers', '/pdv/registers')
+      setList(r.data)
+      setOfflineAt(r.offline ? r.at : null)
     } catch {
       toast.error('Não foi possível carregar os caixas')
       setList((l) => l || [])
     }
   }, [])
+  // Alterar caixa precisa do servidor
+  const needOnline = () => {
+    if (!offlineAt && navigator.onLine) return false
+    toast.error('Sem internet: para alterar os caixas, espere a conexão voltar')
+    return true
+  }
   useEffect(() => { load() }, [load])
 
   useEffect(() => {
@@ -59,6 +68,7 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
 
   async function add(e) {
     e.preventDefault()
+    if (needOnline()) return
     if (!newName.trim()) return toast.error('Informe o nome do caixa')
     if (await run(() => api.post('/pdv/registers', { name: newName.trim() }), 'Caixa cadastrado')) { setNewName(''); setAdding(false) }
   }
@@ -75,6 +85,7 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
     }
   }
   async function rename() {
+    if (needOnline()) return
     const name = editing.name.trim()
     if (!name) return toast.error('Informe o nome do caixa')
     const old = (list || []).find((r) => r.id === editing.id)?.name
@@ -88,7 +99,7 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
     if (done) setEditing(null)
   }
   // Caixa nunca é excluído: só desativado (some da abertura) ou ativado de novo
-  const toggle = (r) => guarded({
+  const toggle = (r) => !needOnline() && guarded({
     title: `${r.active ? 'Desativar' : 'Ativar'} ${r.name}`,
     description: r.active ? 'O caixa deixa de aparecer na abertura. O histórico de vendas continua.' : 'O caixa volta a aparecer na abertura.',
     confirmLabel: r.active ? 'Desativar' : 'Ativar',
@@ -109,6 +120,11 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
               {list ? `${list.length} ${list.length === 1 ? 'caixa' : 'caixas'} · ${openCount} ${openCount === 1 ? 'aberto' : 'abertos'} agora` : 'Carregando…'}
               <span className="hidden md:inline"> · toque num caixa para ver as vendas</span>
             </p>
+            {offlineAt && (
+              <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+                <FiCloudOff /> Sem internet · dados de {cacheTime(offlineAt)}
+              </p>
+            )}
           </div>
           <button onClick={onClose} className="p-2 -mr-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="Fechar"><FiX size={24} /></button>
         </div>
