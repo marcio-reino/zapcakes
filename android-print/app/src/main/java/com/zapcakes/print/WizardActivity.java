@@ -241,6 +241,21 @@ public class WizardActivity extends Activity {
         return n.contains("print") || n.contains("xp-") || n.startsWith("pos") || n.contains("hprt") || n.startsWith("hf-") || n.contains("thermal");
     }
 
+    /**
+     * Modelo da impressora pela rede que ela cria: nome da rede e o começo do endereço físico (BSSID) do módulo Wi-Fi.
+     * a0:ac:78 é o módulo da SMX-T80C-WF da loja (mesma máquina da GS-T80C-WF, fabricada pela Xprinter).
+     */
+    private static String modelOf(ScanResult r) {
+        String n = r.SSID == null ? "" : r.SSID.toLowerCase(Locale.ROOT);
+        String mac = r.BSSID == null ? "" : r.BSSID.toLowerCase(Locale.ROOT);
+        if (n.startsWith("printer") && mac.startsWith("a0:ac:78")) return "SMX-T80C-WF · térmica 80 mm";
+        if (n.startsWith("printer")) return "Térmica 80 mm Wi-Fi (compatível com SMX-T80C-WF)";
+        if (n.contains("xprinter") || n.contains("xp-")) return "Xprinter";
+        if (n.contains("hprt")) return "HPRT";
+        if (n.startsWith("pos")) return "Impressora POS";
+        return "Impressora";
+    }
+
     private static boolean isOpen(ScanResult r) {
         String c = r.capabilities == null ? "" : r.capabilities;
         return !(c.contains("WPA") || c.contains("WEP") || c.contains("SAE") || c.contains("PSK") || c.contains("EAP"));
@@ -425,7 +440,7 @@ public class WizardActivity extends Activity {
             boolean printer = printers.containsKey(r.SSID);
             boolean open = isOpen(r);
             String signal = r.level >= -60 ? "sinal forte" : r.level >= -75 ? "sinal bom" : "sinal fraco";
-            Button b = printer ? Ui.primary(this, r.SSID + "\n" + (open ? "impressora" : "impressora com senha") + " · " + signal)
+            Button b = printer ? Ui.primary(this, modelOf(r) + "\nRede \"" + r.SSID + "\"" + (open ? "" : " · com senha") + " · " + signal)
                     : Ui.secondary(this, r.SSID + "\nrede aberta · " + signal);
             b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
             b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
