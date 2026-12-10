@@ -3,6 +3,7 @@ import toast from 'react-hot-toast'
 import { FiX, FiChevronDown, FiChevronUp, FiSlash, FiArrowUpCircle, FiArrowDownCircle, FiPrinter, FiCloudOff, FiTruck, FiCalendar, FiPhone, FiMessageSquare } from 'react-icons/fi'
 import { LuCake } from 'react-icons/lu'
 import api from '../../services/api.js'
+import PhotoViewer from '../../components/PhotoViewer.jsx'
 import { PAYMENT_METHODS, brl, kg } from './pdvUtils.js'
 import { showCachedThenFetch, cacheTime } from './pdvCache.js'
 
@@ -218,6 +219,7 @@ function OrderCard({ order: o, expanded, onToggle, onPrint }) {
   const cancelled = o.status === 'CANCELLED'
   const prices = o.total !== undefined && o.total !== null
   const pics = o.items.flatMap((it) => it.attachments || [])
+  const [photo, setPhoto] = useState(null) // índice da foto aberta em tela cheia
   return (
     <div className={`rounded-xl shadow-sm border border-violet-200 dark:border-violet-800 border-l-4 ${cancelled ? 'border-l-gray-300 opacity-70 bg-white dark:bg-gray-800' : 'border-l-violet-500 bg-violet-50 dark:bg-violet-950/40'}`}>
       <button onClick={onToggle} className="w-full flex items-center gap-3 p-4 text-left">
@@ -234,6 +236,7 @@ function OrderCard({ order: o, expanded, onToggle, onPrint }) {
         {expanded ? <FiChevronUp className="text-gray-400" /> : <FiChevronDown className="text-gray-400" />}
       </button>
 
+      {photo !== null && <PhotoViewer photos={pics} index={photo} onIndex={setPhoto} onClose={() => setPhoto(null)} />}
       {expanded && (
         <div className="px-4 pb-4 space-y-3 text-sm">
           <div className="flex flex-wrap gap-x-4 gap-y-1 pt-3 border-t border-violet-200 dark:border-violet-800 text-gray-600 dark:text-gray-300">
@@ -265,11 +268,11 @@ function OrderCard({ order: o, expanded, onToggle, onPrint }) {
                     <p className="text-xs font-semibold text-violet-700 dark:text-violet-300 mb-1.5">Fotos de inspiração e temas</p>
                     <div className="flex flex-wrap gap-3">
                       {it.attachments.map((a) => (
-                        <a key={a.id} href={a.imageUrl} target="_blank" rel="noopener noreferrer" className="w-24 group" title="Abrir a foto">
+                        <button type="button" key={a.id} onClick={() => setPhoto(pics.findIndex((p) => p.id === a.id))} className="w-24 group text-left" title="Ver a foto">
                           <img src={a.imageUrl} alt={a.description || 'Foto de inspiração'} loading="lazy"
                             className="w-24 h-24 rounded-lg object-cover border-2 border-violet-200 dark:border-violet-700 group-hover:opacity-80" />
                           {a.description && <span className="mt-1 block text-xs leading-snug text-gray-600 dark:text-gray-300 line-clamp-3">{a.description}</span>}
-                        </a>
+                        </button>
                       ))}
                     </div>
                   </div>

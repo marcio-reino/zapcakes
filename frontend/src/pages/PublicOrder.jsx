@@ -4,6 +4,7 @@ import axios from 'axios'
 import { FiTruck, FiCalendar, FiPhone, FiMessageSquare, FiUser } from 'react-icons/fi'
 import { LuCake } from 'react-icons/lu'
 import logo from '../assets/logo.svg'
+import PhotoViewer from '../components/PhotoViewer.jsx'
 
 // Página pública do pedido da confeitaria, aberta pelo QR Code da ficha impressa no PDV.
 // O link leva o código único do pedido (UUID); não precisa de login. Os valores só aparecem se a confeitaria
@@ -24,6 +25,7 @@ export default function PublicOrder() {
   const { publicId } = useParams()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
+  const [photo, setPhoto] = useState(null) // índice da foto aberta em tela cheia
 
   useEffect(() => {
     // axios direto: a página é pública e não deve mandar o login de quem estiver no aparelho
@@ -57,6 +59,7 @@ export default function PublicOrder() {
   const prices = o.total !== undefined && o.total !== null
   const [statusLabel, statusTone] = STATUS[o.status] || [o.status, 'bg-gray-100 text-gray-800']
   const created = new Date(o.createdAt)
+  const pics = o.items.flatMap((it) => it.attachments || [])
 
   return (
     <div className="min-h-[100dvh] bg-gray-50 text-gray-900">
@@ -108,10 +111,10 @@ export default function PublicOrder() {
                     <p className="text-sm font-semibold text-violet-700 mb-2">Fotos de inspiração e temas</p>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                       {it.attachments.map((a) => (
-                        <a key={a.id} href={a.imageUrl} target="_blank" rel="noopener noreferrer" className="block">
+                        <button type="button" key={a.id} onClick={() => setPhoto(pics.findIndex((p) => p.id === a.id))} className="block text-left" title="Ver a foto">
                           <img src={a.imageUrl} alt={a.description || 'Foto de inspiração'} loading="lazy" className="w-full aspect-square rounded-xl object-cover border-2 border-violet-200" />
                           {a.description && <span className="mt-1 block text-sm leading-snug text-gray-700">{a.description}</span>}
-                        </a>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -135,6 +138,7 @@ export default function PublicOrder() {
           </section>
         )}
 
+        {photo !== null && <PhotoViewer photos={pics} index={photo} onIndex={setPhoto} onClose={() => setPhoto(null)} />}
         <p className="flex items-center justify-center gap-2 pt-2 text-xs text-gray-400">
           Pedido gerado pelo <img src={logo} alt="ZapCakes" className="h-4 opacity-60" />
         </p>
