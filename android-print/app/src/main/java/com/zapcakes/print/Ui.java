@@ -62,26 +62,42 @@ final class Ui {
         scroll.addView(content);
         page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        // Faixa verde atrás da barra de navegação do Android (no Android 15 o app desenha por baixo dela)
+        View navBar = new View(a);
+        navBar.setBackgroundColor(GREEN);
+        page.addView(navBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
+
         final int side = dp(a, 20);
         header.setPadding(side, dp(a, 16), side, dp(a, 18));
         page.setOnApplyWindowInsetsListener((v, insets) -> {
             int top;
-            int bottom;
+            int nav;
+            int ime;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
                 top = bars.top;
-                bottom = bars.bottom;
+                nav = bars.bottom;
+                ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
             } else {
                 top = insets.getSystemWindowInsetTop();
-                bottom = insets.getSystemWindowInsetBottom();
+                nav = insets.getSystemWindowInsetBottom();
+                ime = 0;
             }
             header.setPadding(side, top + dp(a, 16), side, dp(a, 18));
-            scroll.setPadding(0, 0, 0, bottom);
+            ViewGroup.LayoutParams lp = navBar.getLayoutParams();
+            if (lp.height != nav) { lp.height = nav; navBar.setLayoutParams(lp); }
+            // Teclado aberto: o conteúdo sobe o que passar da barra de navegação
+            scroll.setPadding(0, 0, 0, Math.max(0, ime - nav));
             return insets;
         });
         a.setContentView(page);
+        // Barras do sistema verdes com ícones brancos (até o Android 14 a cor vem daqui; no 15, das faixas verdes)
+        a.getWindow().setStatusBarColor(GREEN);
+        a.getWindow().setNavigationBarColor(GREEN);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) a.getWindow().setNavigationBarContrastEnforced(false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && a.getWindow().getInsetsController() != null) {
-            a.getWindow().getInsetsController().setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+            a.getWindow().getInsetsController().setSystemBarsAppearance(0,
+                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
         }
         return content;
     }
