@@ -14,6 +14,8 @@ FROM nginx:alpine
 
 COPY --from=build /app/dist /usr/share/nginx/html
 
-RUN printf 'server {\n    listen 80;\n    server_name _;\n    root /usr/share/nginx/html;\n    index index.html;\n\n    location / {\n        try_files $uri $uri/ /index.html;\n    }\n\n    location = /index.html {\n        add_header Cache-Control "no-cache, no-store, must-revalidate";\n    }\n\n    location /assets/ {\n        add_header Cache-Control "public, max-age=31536000, immutable";\n    }\n\n    location /downloads/ {\n        types { application/vnd.android.package-archive apk; }\n        add_header Cache-Control "no-cache";\n    }\n}\n' > /etc/nginx/conf.d/default.conf
+# nginx com cabeçalhos de segurança (arquivos versionados no repositório)
+COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY frontend/security_headers.conf frontend/security_headers_public.conf /etc/nginx/
 
 EXPOSE 80

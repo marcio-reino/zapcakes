@@ -30,7 +30,7 @@ export default function PhotoViewer({ photos, index, onIndex, onClose }) {
         </button>
       </div>
       <div className="relative flex-1 min-h-0 flex items-center justify-center px-4">
-        <img src={photo.imageUrl} alt={photo.description || 'Foto de inspiração'} onClick={(e) => e.stopPropagation()}
+        <img src={photo.imageUrl} alt={photo.description || 'Foto de inspiração'} referrerPolicy="no-referrer" onClick={(e) => e.stopPropagation()}
           className="max-w-full max-h-full object-contain rounded-lg shadow-2xl" />
         {many && (
           <>

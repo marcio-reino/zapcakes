@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect } from 'react'
+import { clearPdvData } from '../services/clearPdvData.js'
 import api from '../services/api.js'
 
 const AuthContext = createContext()
@@ -59,6 +60,7 @@ export function AuthProvider({ children }) {
   }
 
   function logout() {
+    clearPdvData()
     localStorage.removeItem('zapcakes_token')
     localStorage.removeItem('zapcakes_user')
     sessionStorage.removeItem('zapcakes_token')

@@ -31,7 +31,12 @@ export default function PublicOrder() {
     // axios direto: a página é pública e não deve mandar o login de quem estiver no aparelho
     axios.get(`${API}/public/orders/${encodeURIComponent(publicId)}`)
       .then(({ data }) => setData(data))
-      .catch((err) => setError(err.response?.status === 404 ? 'Pedido não encontrado. Confira se o QR Code está inteiro.' : 'Não foi possível carregar o pedido. Tente de novo.'))
+      .catch((err) => {
+        const st = err.response?.status
+        setError(st === 404 ? 'Pedido não encontrado. Confira se o QR Code está inteiro.'
+          : st === 410 || st === 429 ? err.response.data?.error || 'Não foi possível abrir o pedido.'
+          : 'Não foi possível carregar o pedido. Tente de novo.')
+      })
   }, [publicId])
 
   useEffect(() => {
@@ -66,7 +71,7 @@ export default function PublicOrder() {
       <header className="bg-violet-700 text-white">
         <div className="max-w-2xl mx-auto px-5 py-5 flex items-center gap-4">
           {company.logoUrl
-            ? <img src={company.logoUrl} alt="" className="h-12 w-12 rounded-full object-cover bg-white" />
+            ? <img src={company.logoUrl} alt="" referrerPolicy="no-referrer" className="h-12 w-12 rounded-full object-cover bg-white" />
             : <span className="h-12 w-12 rounded-full bg-white/15 flex items-center justify-center"><LuCake size={24} /></span>}
           <div className="min-w-0">
             <p className="text-sm text-violet-200 truncate">{company.name}</p>
@@ -111,7 +116,7 @@ export default function PublicOrder() {
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                       {it.attachments.map((a) => (
                         <button type="button" key={a.id} onClick={() => setPhoto(pics.findIndex((p) => p.id === a.id))} className="block text-left" title="Ver a foto">
-                          <img src={a.imageUrl} alt={a.description || 'Foto de inspiração'} loading="lazy" className="w-full aspect-square rounded-xl object-cover border-2 border-violet-200" />
+                          <img src={a.imageUrl} alt={a.description || 'Foto de inspiração'} loading="lazy" referrerPolicy="no-referrer" className="w-full aspect-square rounded-xl object-cover border-2 border-violet-200" />
                           {a.description && <span className="mt-1 block text-sm leading-snug text-gray-700">{a.description}</span>}
                         </button>
                       ))}

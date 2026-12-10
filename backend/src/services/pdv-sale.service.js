@@ -49,6 +49,10 @@ export function parseCustomerDocument(value) {
 // Venda
 // ---------------------------------------------------------------------------
 
+// Tetos de segurança (o banco guarda até 99.999.999,99; valores absurdos davam erro 500)
+export const MAX_QTY = 9999
+export const MAX_PRICE = 99999.99
+
 // Valida e calcula a venda. `products` = produtos da conta (Map id -> produto) para conferir os itens.
 // O preço vem do PDV (é o que o cliente viu, inclusive etiqueta da balança e vendas sem internet).
 export function buildSale(body = {}, products = new Map()) {
@@ -62,9 +66,9 @@ export function buildSale(body = {}, products = new Map()) {
     if (!product) return { error: `Produto do item ${idx + 1} não encontrado` }
     const soldBy = product.soldBy === 'KG' ? 'KG' : 'UNIT'
     const quantity = soldBy === 'KG' ? round3(num(it.quantity)) : num(it.quantity)
-    if (!(quantity > 0) || (soldBy === 'UNIT' && !Number.isInteger(quantity))) return { error: `Quantidade inválida no item ${idx + 1}` }
+    if (!(quantity > 0) || quantity > MAX_QTY || (soldBy === 'UNIT' && !Number.isInteger(quantity))) return { error: `Quantidade inválida no item ${idx + 1}` }
     const unitPrice = round2(num(it.unitPrice))
-    if (!(unitPrice >= 0)) return { error: `Preço inválido no item ${idx + 1}` }
+    if (!(unitPrice >= 0) || unitPrice > MAX_PRICE) return { error: `Preço inválido no item ${idx + 1}` }
     // Total do item: o do PDV (etiqueta da balança) quando bate com qtd × preço, senão recalcula
     const calc = round2(quantity * unitPrice)
     const sent = round2(num(it.total))

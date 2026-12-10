@@ -7,8 +7,21 @@ import { pdvLog } from '../services/pdv-log.service.js'
 
 // Envia as boas-vindas (site, login e senha) pelo WhatsApp do ZapCakes; se ele estiver fora do ar,
 // pelo WhatsApp conectado da própria confeitaria. Nunca derruba o cadastro: devolve o que aconteceu.
+// Limite de boas-vindas por conta (a mensagem sai pelo número da plataforma: evita uso para spam)
+const WELCOME_PER_HOUR = 30
+// Nome da empresa na mensagem: uma linha, sem links e sem formatação do WhatsApp
+const safeCompanyName = (name) => String(name || '')
+  .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+  .replace(/(https?:\/\/|www\.)\S*/gi, '')
+  .replace(/[*_~`]/g, '')
+  .replace(/\s+/g, ' ')
+  .trim()
+  .slice(0, 60) || 'ZapCakes'
+
 async function sendWelcome(request, userId, customer, password) {
   try {
+    const recent = await prisma.customer.count({ where: { userId, createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } } })
+    if (recent > WELCOME_PER_HOUR) return { sent: false, reason: `Limite de ${WELCOME_PER_HOUR} boas-vindas por hora atingido` }
     const account = await prisma.account.findUnique({ where: { userId }, select: { companyName: true, slug: true, storeActive: true } })
     const loginUrl = account?.storeActive ? storeLoginUrl(process.env.FRONTEND_URL, account.slug) : null
     if (!loginUrl) return { sent: false, reason: 'Loja online desativada: sem link para mandar' }
@@ -17,7 +30,7 @@ async function sendWelcome(request, userId, customer, password) {
       || await prisma.instance.findFirst({ where: { userId, status: 'CONNECTED' } })
     if (!instance) return { sent: false, reason: 'Nenhum WhatsApp conectado para enviar' }
 
-    const text = buildWelcomeMessage({ companyName: account.companyName || 'ZapCakes', loginUrl, name: customer.name, phone: customer.phone, password })
+    const text = buildWelcomeMessage({ companyName: safeCompanyName(account.companyName), loginUrl, name: customer.name, phone: customer.phone, password })
     await evolutionApi.post(`/message/sendText/${instance.instanceName}`, { number: whatsappNumber(customer.phone), text }, { timeout: 15000 })
     return { sent: true, via: instance.instanceName === 'ZapCakes-System' ? 'zapcakes' : 'loja' }
   } catch (err) {

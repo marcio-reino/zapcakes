@@ -31,10 +31,31 @@ import { pdvRoutes } from './routes/pdv.routes.js'
 import { publicRoutes } from './routes/public.routes.js'
 import { ensureBucketPublicRead } from './config/s3.js'
 
-const app = Fastify({ logger: true, bodyLimit: 20 * 1024 * 1024 })
+// trustProxy: a API fica atrás do Traefik; sem isso request.ip seria o IP do proxy para todo mundo
+const app = Fastify({ logger: true, bodyLimit: 20 * 1024 * 1024, trustProxy: true })
 
-// Plugins
-await app.register(cors, { origin: true })
+// Rotas públicas (loja online sem login e /api/public): corpo de até 1 MB.
+// Os envios de arquivo (multipart) têm limite próprio e ficam de fora.
+app.addHook('onRoute', (route) => {
+  const url = route.url || ''
+  if ((url.startsWith('/api/store') || url.startsWith('/api/public')) && !/\/(upload|payment-proof)$/.test(url) && !route.bodyLimit) {
+    route.bodyLimit = 1024 * 1024
+  }
+})
+
+// Cabeçalhos de segurança em todas as respostas da API
+app.addHook('onSend', async (request, reply, payload) => {
+  reply.header('X-Content-Type-Options', 'nosniff')
+  reply.header('X-Frame-Options', 'DENY')
+  reply.header('Strict-Transport-Security', 'max-age=31536000')
+  if (!reply.getHeader('Referrer-Policy')) reply.header('Referrer-Policy', 'strict-origin-when-cross-origin')
+  return payload
+})
+
+// CORS: só os sites do ZapCakes (painel, loja, PDV, site) e o ambiente local de desenvolvimento.
+// Chamadas de servidor para servidor (webhooks da Evolution etc.) não mandam Origin e não são afetadas.
+const ALLOWED_ORIGIN = /^https:\/\/([a-z0-9-]+\.)*zapcakes\.com$|^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/
+await app.register(cors, { origin: (origin, cb) => cb(null, !origin || ALLOWED_ORIGIN.test(origin)) })
 await app.register(jwt, { secret: process.env.JWT_SECRET })
 await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024 } })
 

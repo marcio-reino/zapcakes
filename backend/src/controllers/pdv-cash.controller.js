@@ -7,6 +7,7 @@ import { orderSummary, orderSummaryInclude, ensurePublicIds } from '../services/
 import { OrderController } from './order.controller.js'
 
 const round2 = (v) => Math.round(Number(v) * 100) / 100
+const MAX_CASH = 1000000 // teto de troco inicial, sangria e suprimento
 const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode })
 const fail = (reply, err) => {
   if (err.statusCode) return reply.status(err.statusCode).send({ error: err.message })
@@ -83,7 +84,7 @@ export class PdvCashController {
   async open(request, reply) {
     const userId = request.user.id
     const openingAmount = round2(request.body?.openingAmount)
-    if (!(openingAmount >= 0)) return reply.status(400).send({ error: 'Troco inicial inválido' })
+    if (!(openingAmount >= 0) || openingAmount > MAX_CASH) return reply.status(400).send({ error: 'Troco inicial inválido' })
     // Caixa escolhido na abertura (cada caixa pode estar aberto em um aparelho ao mesmo tempo)
     let register
     if (request.body?.registerId) {
@@ -96,8 +97,6 @@ export class PdvCashController {
       if (anyRegister && !activeOne) return reply.status(409).send({ error: 'Nenhum caixa ativo. Ative um caixa em Caixas.' })
       register = activeOne || await defaultRegister(userId)
     }
-    const already = await prisma.cashSession.findFirst({ where: { userId, registerId: register.id, status: 'OPEN' }, select: { id: true, operatorName: true } })
-    if (already) return reply.status(409).send({ error: `O ${register.name} já está aberto (${already.operatorName}). Escolha outro caixa ou feche este.` })
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } })
     // Operador escolhido na abertura (cadastro de operadores); sem escolha, o dono da conta
     let operatorId = null
@@ -108,10 +107,17 @@ export class PdvCashController {
       operatorId = op.id
       operatorName = op.name
     }
-    const session = await prisma.cashSession.create({
-      data: { userId, registerId: register.id, operatorId, operatorName, openingAmount },
-      include: { register: true },
-    })
+    // Trava o caixa enquanto confere e abre: dois aparelhos abrindo o mesmo caixa ao mesmo tempo não criam duas sessões
+    const session = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM pdv_registers WHERE id = ${register.id} FOR UPDATE`
+      const already = await tx.cashSession.findFirst({ where: { userId, registerId: register.id, status: 'OPEN' }, select: { id: true, operatorName: true } })
+      if (already) throw httpError(409, `O ${register.name} já está aberto (${already.operatorName}). Escolha outro caixa ou feche este.`)
+      return tx.cashSession.create({
+        data: { userId, registerId: register.id, operatorId, operatorName, openingAmount },
+        include: { register: true },
+      })
+    }).catch((err) => fail(reply, err))
+    if (reply.sent) return reply
     await pdvLog(request, { category: 'CAIXA', action: 'ABERTURA', description: `Caixa aberto por ${operatorName} · troco inicial ${brl(openingAmount)}`, amount: openingAmount, session })
     return reply.status(201).send({ session: presentSession(session), ...(await sessionSummary(session)) })
   }
@@ -129,13 +135,20 @@ export class PdvCashController {
     const type = request.body?.type
     if (!['SANGRIA', 'SUPRIMENTO'].includes(type)) return reply.status(400).send({ error: 'Tipo de movimentação inválido' })
     const amount = round2(request.body?.amount)
-    if (!(amount > 0)) return reply.status(400).send({ error: 'Valor inválido' })
-    if (type === 'SANGRIA') {
-      const { summary } = await sessionSummary(session)
-      if (amount > summary.expected.CASH) return reply.status(400).send({ error: 'A sangria é maior que o dinheiro esperado na gaveta' })
-    }
+    if (!(amount > 0) || amount > MAX_CASH) return reply.status(400).send({ error: 'Valor inválido' })
     const reason = request.body?.reason ? String(request.body.reason).trim().slice(0, 255) : null
-    const movement = await prisma.cashMovement.create({ data: { sessionId: session.id, type, amount, reason } })
+    // Trava a sessão enquanto confere e grava: sangrias ao mesmo tempo não passam do dinheiro da gaveta
+    const movement = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM cash_sessions WHERE id = ${session.id} FOR UPDATE`
+      const current = await tx.cashSession.findUnique({ where: { id: session.id }, select: { status: true } })
+      if (current?.status !== 'OPEN') throw httpError(409, 'O caixa está fechado')
+      if (type === 'SANGRIA') {
+        const { summary } = await sessionSummary(session)
+        if (amount > summary.expected.CASH) throw httpError(400, 'A sangria é maior que o dinheiro esperado na gaveta')
+      }
+      return tx.cashMovement.create({ data: { sessionId: session.id, type, amount, reason } })
+    }).catch((err) => fail(reply, err))
+    if (reply.sent) return reply
     await pdvLog(request, { category: 'CAIXA', action: type, description: `${type === 'SANGRIA' ? 'Sangria' : 'Suprimento'} de ${brl(amount)}${reason ? ` · ${reason}` : ''}`, amount, session })
     return reply.status(201).send({ id: movement.id, type, amount, reason, createdAt: movement.createdAt })
   }
@@ -265,9 +278,13 @@ export class PdvCashController {
       if (!orderCustomer) return reply.status(400).send({ error: 'Cliente do pedido não encontrado' })
     }
 
-    // Hora da venda: a do PDV (vendas feitas sem internet chegam depois), desde que não esteja no futuro
+    // Hora da venda: a do PDV (vendas feitas sem internet chegam depois), desde que fique entre a abertura
+    // deste caixa e agora (não dá para lançar venda com data antiga nem no futuro)
     const sentAt = body.soldAt ? new Date(body.soldAt) : null
-    const soldAt = sentAt && !Number.isNaN(sentAt.getTime()) && sentAt.getTime() <= Date.now() + 5 * 60 * 1000 ? sentAt : new Date()
+    const okTime = sentAt && !Number.isNaN(sentAt.getTime())
+      && sentAt.getTime() >= new Date(session.openedAt).getTime() - 60 * 1000
+      && sentAt.getTime() <= Date.now() + 5 * 60 * 1000
+    const soldAt = okTime ? sentAt : new Date()
 
     const controlled = new Set(products.filter((p) => p.stock !== null).map((p) => p.id))
 

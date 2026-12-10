@@ -380,7 +380,7 @@ function OrderDetail({ order: o, onPrint, onClose, onChanged }) {
                     <div className="flex flex-wrap gap-3">
                       {it.attachments.map((a) => (
                         <button type="button" key={a.id} onClick={() => setPhoto(pics.findIndex((p) => p.id === a.id))} className="w-24 group text-left" title="Ver a foto">
-                          <img src={a.imageUrl} alt={a.description || 'Foto de inspiração'} loading="lazy"
+                          <img src={a.imageUrl} alt={a.description || 'Foto de inspiração'} loading="lazy" referrerPolicy="no-referrer"
                             className="w-24 h-24 rounded-lg object-cover border border-gray-200 dark:border-gray-700 group-hover:opacity-80" />
                           {a.description && <span className="mt-1 block text-xs leading-snug text-gray-600 dark:text-gray-300 line-clamp-3">{a.description}</span>}
                         </button>

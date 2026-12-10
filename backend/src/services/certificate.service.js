@@ -24,8 +24,11 @@ export function encrypt(data, key) {
 export function decrypt(payload, key) {
   const [version, iv, tag, body] = String(payload).split(':')
   if (version !== 'v1') throw new Error('Formato de criptografia desconhecido')
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'))
-  decipher.setAuthTag(Buffer.from(tag, 'base64'))
+  // Etiqueta de autenticação sempre com 16 bytes (etiqueta curta enfraqueceria a verificação do GCM)
+  const authTag = Buffer.from(tag || '', 'base64')
+  if (authTag.length !== 16) throw new Error('Etiqueta de autenticação inválida')
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'), { authTagLength: 16 })
+  decipher.setAuthTag(authTag)
   return Buffer.concat([decipher.update(Buffer.from(body, 'base64')), decipher.final()])
 }
 

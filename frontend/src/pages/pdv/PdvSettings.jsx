@@ -346,8 +346,8 @@ const WIDTHS = [[48, '80 mm'], [32, '58 mm']]
 // Driver de impressão (app Android): o APK fica em frontend/public/downloads, servido pelo próprio ZapCakes
 // Drivers de impressão: app Android (APK) e programa para Windows (EXE), servidos pelo próprio ZapCakes
 const PRINT_DRIVERS = [
-  { id: 'android', label: 'Android', file: 'zapcakes-print.apk', url: '/downloads/zapcakes-print.apk', version: '1.1.6' },
-  { id: 'windows', label: 'Windows', file: 'ZapCakesPrint.exe', url: '/downloads/ZapCakesPrint.exe', version: '1.1.0' },
+  { id: 'android', label: 'Android', file: 'zapcakes-print.apk', url: '/downloads/zapcakes-print.apk', version: '1.1.7' },
+  { id: 'windows', label: 'Windows', file: 'ZapCakesPrint.exe', url: '/downloads/ZapCakesPrint.exe', version: '1.2.0' },
 ]
 
 function Switch({ checked, onChange, label }) {

@@ -50,6 +50,12 @@ import java.util.Map;
 public class WizardActivity extends Activity {
     private static final String[] STEPS = {"Wi-Fi da loja", "Ligar a impressora", "Configurando", "Conferindo"};
     private static final int REQ_LOCATION = 7;
+    /** Começo do endereço físico (BSSID) do módulo Wi-Fi conhecido (fabricante do módulo da SMX-T80C-WF). */
+    private static final String KNOWN_MODULE = "a0:ac:78";
+    private static final String NOT_PRINTER_MSG = "Esta rede não parece de uma impressora. Só continue se tiver certeza: "
+            + "o nome e a senha do Wi-Fi da loja serão enviados para ela.";
+    private static final String UNKNOWN_MAKER_MSG = "Não reconhecemos o fabricante desta impressora. "
+            + "Confira se é mesmo a sua impressora antes de enviar a senha do Wi-Fi.";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private LinearLayout content;
@@ -248,12 +254,36 @@ public class WizardActivity extends Activity {
     private static String modelOf(ScanResult r) {
         String n = r.SSID == null ? "" : r.SSID.toLowerCase(Locale.ROOT);
         String mac = r.BSSID == null ? "" : r.BSSID.toLowerCase(Locale.ROOT);
-        if (n.startsWith("printer") && mac.startsWith("a0:ac:78")) return "SMX-T80C-WF · térmica 80 mm";
+        if (n.startsWith("printer") && mac.startsWith(KNOWN_MODULE)) return "SMX-T80C-WF · térmica 80 mm";
         if (n.startsWith("printer")) return "Térmica 80 mm Wi-Fi (compatível com SMX-T80C-WF)";
         if (n.contains("xprinter") || n.contains("xp-")) return "Xprinter";
         if (n.contains("hprt")) return "HPRT";
         if (n.startsWith("pos")) return "Impressora POS";
         return "Impressora";
+    }
+
+    /** O BSSID é do módulo Wi-Fi conhecido (vazio ou outro fabricante: false). */
+    private static boolean knownMaker(String bssid) {
+        return bssid != null && bssid.toLowerCase(Locale.ROOT).startsWith(KNOWN_MODULE);
+    }
+
+    /** Antes de mandar a senha do Wi-Fi da loja: fabricante desconhecido pede confirmação; conhecido segue direto. */
+    private void confirmMaker(String bssid, Runnable go) {
+        if (knownMaker(bssid)) go.run();
+        else Ui.confirm(this, "Impressora desconhecida", UNKNOWN_MAKER_MSG, "Continuar mesmo assim", go);
+    }
+
+    /** BSSID do Wi-Fi em que o aparelho está agora (vazio se o Android não informar). */
+    private String connectedBssid() {
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            WifiInfo info = wm == null ? null : wm.getConnectionInfo();
+            String b = info == null ? null : info.getBSSID();
+            if (b == null || b.equals("02:00:00:00:00:00")) return ""; // sem permissão o Android devolve esse
+            return b;
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private static boolean isOpen(ScanResult r) {
@@ -390,7 +420,11 @@ public class WizardActivity extends Activity {
         if (legacy) {
             // Android 9 ou anterior: o próprio usuário conecta na rede da impressora nas configurações de Wi-Fi
             Button done = Ui.primary(this, "Já conectei");
-            done.setOnClickListener(v -> stepConfigure(null));
+            done.setOnClickListener(v -> {
+                // Confere o fabricante da rede em que o aparelho entrou (sem essa informação, a escolhida na lista)
+                String bssid = connectedBssid();
+                confirmMaker(bssid.isEmpty() ? chosenBssid : bssid, () -> stepConfigure(null));
+            });
             row.addView(done, Ui.weight(this, 10));
         }
         content.addView(row, Ui.spaced(this, 16));
@@ -453,29 +487,42 @@ public class WizardActivity extends Activity {
                     status.setText("A rede \"" + r.SSID + "\" tem senha. Digite a senha da rede da impressora em Avançado e toque nela de novo.");
                     return;
                 }
-                chosenSsid = r.SSID;
-                chosenSecured = !open;
-                chosenBssid = r.BSSID == null ? "" : r.BSSID;
-                if (legacy) {
-                    status.setTextColor(Ui.MUTED);
-                    status.setText("Neste Android, conecte o aparelho na rede \"" + r.SSID + "\" pelas configurações de Wi-Fi e depois toque em Já conectei.");
-                    return;
-                }
-                list.removeAllViews();
-                rescan.setEnabled(false);
-                status.setTextColor(Ui.MUTED);
-                status.setText("Conectando na rede \"" + r.SSID + "\"… confirme na janela do Android.");
-                requestPrinterNetwork(new NetCallback() {
-                    @Override public void available(Network network) { stepConfigure(network); }
-                    @Override public void unavailable() {
-                        rescan.setEnabled(true);
-                        status.setTextColor(Ui.RED);
-                        status.setText("Não conectou na rede \"" + r.SSID + "\". Confira se a impressora está ligada e perto do aparelho e toque em Procurar de novo.");
-                    }
-                });
+                Runnable choose = () -> choosePrinterNetwork(r, open, status, list, rescan, legacy);
+                // Rede sem nome de impressora: o Wi-Fi da loja (nome e senha) iria para ela, então pergunta antes
+                if (printer) choose.run();
+                else Ui.confirm(this, "Esta rede é da impressora?", NOT_PRINTER_MSG, "Continuar mesmo assim", choose);
             });
             list.addView(b, Ui.spaced(this, 6));
         }
+    }
+
+    /** Rede da impressora escolhida na lista: guarda e conecta (no Android 9 ou anterior, o usuário conecta). */
+    private void choosePrinterNetwork(ScanResult r, boolean open, TextView status, LinearLayout list, Button rescan, boolean legacy) {
+        chosenSsid = r.SSID;
+        chosenSecured = !open;
+        chosenBssid = r.BSSID == null ? "" : r.BSSID;
+        if (legacy) {
+            // O fabricante é conferido no Já conectei, pela rede em que o aparelho entrou
+            status.setTextColor(Ui.MUTED);
+            status.setText("Neste Android, conecte o aparelho na rede \"" + r.SSID + "\" pelas configurações de Wi-Fi e depois toque em Já conectei.");
+            return;
+        }
+        // A conexão fica presa a este BSSID: é nele que a senha do Wi-Fi da loja vai chegar
+        confirmMaker(chosenBssid, () -> {
+            if (destroyed) return;
+            list.removeAllViews();
+            rescan.setEnabled(false);
+            status.setTextColor(Ui.MUTED);
+            status.setText("Conectando na rede \"" + r.SSID + "\"… confirme na janela do Android.");
+            requestPrinterNetwork(new NetCallback() {
+                @Override public void available(Network network) { stepConfigure(network); }
+                @Override public void unavailable() {
+                    rescan.setEnabled(true);
+                    status.setTextColor(Ui.RED);
+                    status.setText("Não conectou na rede \"" + r.SSID + "\". Confira se a impressora está ligada e perto do aparelho e toque em Procurar de novo.");
+                }
+            });
+        });
     }
 
     interface NetCallback {

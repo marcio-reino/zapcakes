@@ -1,4 +1,5 @@
 import prisma from '../config/database.js'
+import { UploadService } from '../services/upload.service.js'
 import { generateUniquePaymentCode, dueDateFor, validateBillingMonth } from '../services/billing.service.js'
 
 export class CompanyController {
@@ -140,7 +141,9 @@ export class CompanyController {
   async attachProof(request, reply) {
     const userId = request.user.id
     const { id } = request.params
-    const { proofUrl } = request.body
+    const { proofUrl } = request.body || {}
+    // Só arquivo enviado ao armazenamento do ZapCakes (o link aparece para o superadmin)
+    if (!UploadService.isOwnUrl(proofUrl)) return reply.status(400).send({ error: 'Envie o comprovante pelo botão de envio' })
 
     const account = await prisma.account.findUnique({
       where: { userId },
@@ -171,6 +174,7 @@ export class CompanyController {
     const { referenceMonth } = request.params
     const { proofUrl } = request.body || {}
     if (!proofUrl) return reply.status(400).send({ error: 'Envie o comprovante' })
+    if (!UploadService.isOwnUrl(proofUrl)) return reply.status(400).send({ error: 'Envie o comprovante pelo botão de envio' })
 
     const account = await prisma.account.findUnique({
       where: { userId: request.user.id },

@@ -9,6 +9,21 @@ const keyOf = (name) => `pdv.cache.${userId}.${name}`
 
 export function cacheSet(name, data) {
   try { localStorage.setItem(keyOf(name), JSON.stringify({ at: Date.now(), data })) } catch { /* sem espaço: segue sem cópia */ }
+  if (/^(sales|session)\./.test(name)) pruneOld(name.split('.')[0])
+}
+
+// Cópias por caixa (vendas e movimentação): fica só a dos 5 caixas mais recentes, para não acumular dados no aparelho
+const KEEP = 5
+function pruneOld(kind) {
+  try {
+    const prefix = keyOf(`${kind}.`)
+    const found = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith(prefix)) found.push({ k, at: JSON.parse(localStorage.getItem(k))?.at || 0 })
+    }
+    found.sort((a, b) => b.at - a.at).slice(KEEP).forEach(({ k }) => localStorage.removeItem(k))
+  } catch { /* cópia com defeito: fica como está */ }
 }
 
 export function cacheGet(name) {

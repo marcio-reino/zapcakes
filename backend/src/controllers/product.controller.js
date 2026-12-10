@@ -65,6 +65,19 @@ async function syncProductAdditionals(userId, productId, additionalIds) {
   ])
 }
 
+// Categoria e ficha técnica precisam ser da própria conta (senão o produto ficaria ligado a dados de outra conta)
+async function foreignRef(userId, categoryId, recipeId) {
+  if (categoryId !== undefined && categoryId !== null && categoryId !== '') {
+    const ok = await prisma.category.findFirst({ where: { id: Number(categoryId), userId }, select: { id: true } })
+    if (!ok) return 'Categoria não encontrada'
+  }
+  if (recipeId) {
+    const ok = await prisma.recipe.findFirst({ where: { id: Number(recipeId), userId }, select: { id: true } })
+    if (!ok) return 'Ficha técnica não encontrada'
+  }
+  return null
+}
+
 export class ProductController {
   async list(request, reply) {
     const { categoryId, active, eventId } = request.query
@@ -103,6 +116,8 @@ export class ProductController {
 
     const pdv = parsePdvFields(request.body)
     if (pdv.error) return reply.status(400).send({ error: pdv.error })
+    const foreign = await foreignRef(request.user.id, categoryId, recipeId)
+    if (foreign) return reply.status(400).send({ error: foreign })
 
     const product = await savePdvAware(reply, () => prisma.product.create({
       data: {
@@ -178,6 +193,8 @@ export class ProductController {
 
     const pdv = parsePdvFields(request.body)
     if (pdv.error) return reply.status(400).send({ error: pdv.error })
+    const foreign = await foreignRef(request.user.id, categoryId, recipeId)
+    if (foreign) return reply.status(400).send({ error: foreign })
 
     const saved = await savePdvAware(reply, () => prisma.product.update({
       where: { id: Number(id) },

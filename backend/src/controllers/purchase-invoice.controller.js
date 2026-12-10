@@ -6,6 +6,8 @@ import {
 import { isValidGtin, parsePdvFields } from '../services/product-pdv.service.js'
 import { getInvoiceDownloader } from '../services/fiscal/meudanfe.js'
 
+const MAX_FACTOR = 10000 // unidades de estoque por unidade da nota (ex.: caixa com 10.000 itens)
+
 const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode })
 const fail = (reply, err) => {
   if (err.statusCode) return reply.status(err.statusCode).send({ error: err.message })
@@ -223,6 +225,8 @@ export class PurchaseInvoiceController {
       }
 
       if (!sourceItems.length) throw httpError(400, 'A nota não tem itens')
+      // Quantidade negativa ou zerada viraria baixa de estoque: a nota é recusada
+      if (sourceItems.some((i) => !(Number(i.quantity) > 0))) throw httpError(400, 'A nota tem item com quantidade zerada ou negativa')
       const entryDate = dateOnly(body.entryDate)
       if (!entryDate) throw httpError(400, 'Informe a data de entrada')
       const issuedAt = dateOnly(header.issuedAt) || (header.issuedAt ? new Date(header.issuedAt) : null)
@@ -254,6 +258,7 @@ export class PurchaseInvoiceController {
           const d = decisions.get(item.itemNumber) || {}
           const target = ['PRODUCT', 'MATERIAL'].includes(d.target) ? d.target : 'IGNORED'
           const factor = Number(d.conversionFactor) > 0 ? Number(d.conversionFactor) : 1
+          if (factor > MAX_FACTOR) throw httpError(400, `Fator de conversão do item ${item.itemNumber} acima de ${MAX_FACTOR}`)
           const { quantity: stockQty, unitCost } = stockFromItem(item, factor)
           let productId = null
           let materialId = null

@@ -32,7 +32,7 @@ namespace ZapCakesPrint
             return Mode == "usb" ? "USB · " + (UsbName.Length > 0 ? UsbName : "impressora USB") : Host + ":" + Port;
         }
 
-        static string Dir
+        internal static string Dir
         {
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ZapCakes Print"); }
         }
@@ -99,9 +99,11 @@ namespace ZapCakesPrint
         // ------------------------------------------------------------------ link do PDV
 
         /// <summary>"zapcakesprint:base64,AAAA" ou "zapcakesprint:deflate,AAAA" (cupom compactado, para caber no link) → bytes.
-        /// Tolera texto codificado (%2B), "+" virando espaço e "/" no fim.</summary>
-        public static byte[] DecodeLink(string url)
+        /// Tolera texto codificado (%2B), "+" virando espaço e "/" no fim.
+        /// Cupom maior que EscPosGuard.MaxBytes (já descompactado): devolve null com tooBig = true.</summary>
+        public static byte[] DecodeLink(string url, out bool tooBig)
         {
+            tooBig = false;
             if (url == null) return null;
             bool packed = false;
             int i = url.IndexOf("deflate,", StringComparison.OrdinalIgnoreCase);
@@ -116,18 +118,31 @@ namespace ZapCakesPrint
             if (b64.IndexOf('%') >= 0) b64 = Uri.UnescapeDataString(b64);
             b64 = b64.Replace(' ', '+').Trim().TrimEnd('/');
             if (packed) b64 = b64.Replace('-', '+').Replace('_', '/'); // o compactado vem em base64url (sem "/", que o Windows pode juntar no fim)
+            // Texto maior que o teto já em base64: nem decodifica
+            if (b64.Length > (EscPosGuard.MaxBytes / 3 + 1) * 4) { tooBig = true; return null; }
             while (b64.Length % 4 != 0) b64 += "=";
             byte[] raw;
             try { raw = Convert.FromBase64String(b64); }
             catch (FormatException) { return null; }
-            if (!packed) return raw;
+            if (!packed)
+            {
+                if (raw.Length > EscPosGuard.MaxBytes) { tooBig = true; return null; }
+                return raw;
+            }
             try
             {
+                // Descompacta em blocos e para ao passar do teto (um link pequeno pode virar gigabytes)
                 using (MemoryStream input = new MemoryStream(raw))
                 using (System.IO.Compression.DeflateStream z = new System.IO.Compression.DeflateStream(input, System.IO.Compression.CompressionMode.Decompress))
                 using (MemoryStream output = new MemoryStream())
                 {
-                    z.CopyTo(output);
+                    byte[] block = new byte[16384];
+                    int n;
+                    while ((n = z.Read(block, 0, block.Length)) > 0)
+                    {
+                        if (output.Length + n > EscPosGuard.MaxBytes) { tooBig = true; return null; }
+                        output.Write(block, 0, n);
+                    }
                     return output.ToArray();
                 }
             }

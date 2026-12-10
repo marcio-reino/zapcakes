@@ -413,11 +413,14 @@ const CP860 = {
   'Ú': 0x96, 'ù': 0x97, 'Ì': 0x98, 'Õ': 0x99, 'Ü': 0x9a, 'Ù': 0x9d, 'Ó': 0x9f, 'á': 0xa0, 'í': 0xa1, 'ó': 0xa2, 'ú': 0xa3,
   'ñ': 0xa4, 'Ñ': 0xa5, 'ª': 0xa6, 'º': 0xa7, '°': 0xa7, 'Ò': 0xa9, '·': 0x2d, '–': 0x2d, '—': 0x2d,
 }
+// Texto em bytes da impressora. Caracteres de controle (ESC, GS, DLE…) viram espaço: um nome ou observação
+// digitado pelo cliente na loja não pode virar comando (abrir a gaveta, cortar, desconfigurar a impressora).
 function encode(text) {
   const out = []
   for (const ch of String(text)) {
     const c = ch.charCodeAt(0)
-    if (c < 0x80) out.push(c)
+    if (c < 0x20 || c === 0x7f) out.push(0x20)
+    else if (c < 0x80) out.push(c)
     else if (CP860[ch] !== undefined) out.push(CP860[ch])
     else {
       const plain = ch.normalize('NFD').replace(/[̀-ͯ]/g, '')

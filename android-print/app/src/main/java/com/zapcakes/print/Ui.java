@@ -1,10 +1,12 @@
 package com.zapcakes.print;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.os.Build;
 import android.text.InputType;
 import android.util.TypedValue;
@@ -177,6 +179,42 @@ final class Ui {
         int p = dp(a, 14);
         b.setPadding(p, p, p, p);
         return b;
+    }
+
+    /**
+     * Pergunta antes de seguir, no visual do app (cartão branco arredondado): título, texto, "Cancelar" e o botão
+     * de seguir em âmbar (é um aviso). Só roda go se tocar em seguir.
+     */
+    static void confirm(Activity a, String title, String message, String proceed, Runnable go) {
+        if (a.isFinishing() || a.isDestroyed()) return;
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int side = dp(a, 22);
+        box.setPadding(side, dp(a, 20), side, dp(a, 4));
+        box.addView(text(a, title, 19, true, INK));
+        box.addView(text(a, message, 15, false, MUTED), spaced(a, 8));
+        AlertDialog dialog = new AlertDialog.Builder(a)
+                .setView(box)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton(proceed, (d, which) -> go.run())
+                .create();
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.WHITE);
+        bg.setCornerRadius(dp(a, 16));
+        if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new InsetDrawable(bg, dp(a, 24)));
+        dialog.setOnShowListener(d -> {
+            Button no = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            Button yes = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            for (Button b : new Button[]{no, yes}) {
+                if (b == null) continue;
+                b.setAllCaps(false);
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+                b.setTypeface(Typeface.DEFAULT_BOLD);
+            }
+            if (no != null) no.setTextColor(GREEN_DARK);
+            if (yes != null) yes.setTextColor(AMBER);
+        });
+        dialog.show();
     }
 
     static ProgressBar spinner(Activity a) {

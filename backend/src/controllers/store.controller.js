@@ -612,9 +612,10 @@ export class StoreController {
     // Criar attachments separadamente
     for (const orderItem of order.items) {
       const original = orderItems.find(oi => oi.productId === orderItem.productId)
-      if (original?._attachments?.length) {
+      const ownAttachments = (original?._attachments || []).filter(a => UploadService.isOwnUrl(a?.imageUrl))
+      if (ownAttachments.length) {
         await prisma.orderItemAttachment.createMany({
-          data: original._attachments.map(a => ({
+          data: ownAttachments.map(a => ({
             orderItemId: orderItem.id,
             imageUrl: a.imageUrl,
             description: a.description || null,
@@ -744,7 +745,7 @@ export class StoreController {
             if (!Array.isArray(it.attachments)) continue
             const cleaned = it.attachments
               .map(a => ({ imageUrl: a?.imageUrl, description: a?.description || null }))
-              .filter(a => a.imageUrl)
+              .filter(a => UploadService.isOwnUrl(a.imageUrl))
             // Substitui anexos do item
             await tx.orderItemAttachment.deleteMany({ where: { orderItemId: existingOrderItem.id } })
             if (cleaned.length) {
@@ -885,7 +886,7 @@ export class StoreController {
       if (Array.isArray(it.attachments)) {
         resolvedAttachments = it.attachments
           .map(a => ({ imageUrl: a.imageUrl, description: a.description || null }))
-          .filter(a => a.imageUrl)
+          .filter(a => UploadService.isOwnUrl(a.imageUrl))
       } else {
         resolvedAttachments = (existingAttachmentsByProduct.get(productId) || [])
           .map(a => ({ imageUrl: a.imageUrl, description: a.description || null }))

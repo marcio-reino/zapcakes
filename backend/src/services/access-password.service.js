@@ -17,13 +17,14 @@ export function createAccessGuard({ findHash, compare, now = () => Date.now() })
     const f = fails.get(userId)
     if (f?.lockedUntil && f.lockedUntil > now()) return 'locked'
     if (typeof password !== 'string' || !password) return 'missing'
+    // A tentativa conta ANTES de comparar a senha (sem await no meio): pedidos em paralelo não escapam da trava
+    const count = (f && !(f.lockedUntil && f.lockedUntil <= now()) ? f.count : 0) + 1
+    fails.set(userId, count >= MAX_TRIES ? { count: 0, lockedUntil: now() + LOCK_MS } : { count, lockedUntil: null })
     const hash = await findHash(userId)
     if (hash && (await compare(password, hash))) {
       fails.delete(userId)
       return 'ok'
     }
-    const count = (f && !(f.lockedUntil && f.lockedUntil <= now()) ? f.count : 0) + 1
-    fails.set(userId, count >= MAX_TRIES ? { count: 0, lockedUntil: now() + LOCK_MS } : { count, lockedUntil: null })
     return count >= MAX_TRIES ? 'locked' : 'wrong'
   }
 }

@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("ZapCakes Print")]
 [assembly: AssemblyDescription("Driver de impressão do PDV ZapCakes")]
 [assembly: AssemblyCompany("ZapCakes")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace ZapCakesPrint
 {
@@ -19,7 +19,7 @@ namespace ZapCakesPrint
     /// </summary>
     static class Program
     {
-        public const string Version = "1.1.0";
+        public const string Version = "1.2.0";
 
         [STAThread]
         static int Main(string[] args)
@@ -39,11 +39,28 @@ namespace ZapCakesPrint
 
         static int PrintFromLink(string url)
         {
-            byte[] data = Printer.DecodeLink(url);
+            // Qualquer site pode abrir o link: limite de trabalhos por minuto, teto de tamanho e só os comandos do PDV
+            if (!EscPosGuard.TakeSlot())
+            {
+                Notify.Show(EscPosGuard.TooMany, true);
+                return 3;
+            }
+            bool tooBig;
+            byte[] data = Printer.DecodeLink(url, out tooBig);
+            if (tooBig)
+            {
+                Notify.Show(EscPosGuard.TooBig, true);
+                return 3;
+            }
             if (data == null || data.Length == 0)
             {
                 Notify.Show("Cupom vazio ou inválido", true);
                 return 1;
+            }
+            if (!EscPosGuard.Allowed(data))
+            {
+                Notify.Show(EscPosGuard.Refused, true);
+                return 3;
             }
             Config c = Config.Load();
             if (!c.Configured)

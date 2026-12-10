@@ -20,7 +20,16 @@ describe('textos do cupom', () => {
   it('sem configuração devolve tudo vazio com o nome da empresa', () => {
     expect(presentReceiptSettings(null, 'Doces da Tereza')).toEqual({
       companyName: 'Doces da Tereza', receiptHeader: '', receiptFooter: ['', '', ''], qrEnabled: false, qrText: '', storeUrl: null, storeActive: false,
+      orderShowPrices: false, orderQrEnabled: true,
     })
+  })
+})
+
+describe('pedidos da confeitaria', () => {
+  it('valores desligados e QR Code ligado de fábrica; só true liga os valores', () => {
+    expect(parseReceiptSettings({}).orderShowPrices).toBe(false)
+    expect(parseReceiptSettings({}).orderQrEnabled).toBe(true)
+    expect(parseReceiptSettings({ orderShowPrices: 'true', orderQrEnabled: false })).toMatchObject({ orderShowPrices: false, orderQrEnabled: false })
   })
 })
 

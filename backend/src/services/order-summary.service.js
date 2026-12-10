@@ -16,9 +16,10 @@ export const orderSummaryInclude = {
 
 const num = (v) => (v === null || v === undefined ? null : Number(v))
 
-export function orderSummary(o, { prices = false, phone = true } = {}) {
+// Com internal: false (página pública), não sai o id interno e o endereço só sai quando o pedido é para entrega.
+export function orderSummary(o, { prices = false, phone = true, internal = true } = {}) {
   const out = {
-    id: o.id,
+    ...(internal ? { id: o.id } : {}),
     publicId: o.publicId,
     number: o.orderNumber,
     status: o.status,
@@ -26,7 +27,7 @@ export function orderSummary(o, { prices = false, phone = true } = {}) {
     customerName: o.customerName,
     ...(phone ? { customerPhone: o.customerPhone } : {}),
     deliveryType: o.deliveryType,
-    deliveryAddress: o.deliveryAddress,
+    deliveryAddress: internal || o.deliveryType === 'ENTREGA' ? o.deliveryAddress : null,
     estimatedDeliveryDate: o.estimatedDeliveryDate,
     notes: o.notes,
     items: o.items.map((i) => {

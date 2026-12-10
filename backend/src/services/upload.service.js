@@ -44,6 +44,13 @@ export class UploadService {
     )
   }
 
+  // O link é de um arquivo do próprio armazenamento do ZapCakes? (fotos de inspiração, comprovantes)
+  // Links de fora são recusados: poderiam rastrear quem abre o pedido ou levar a páginas falsas.
+  static isOwnUrl(url) {
+    if (typeof url !== 'string' || url.length > 1000 || !process.env.S3_ENDPOINT) return false
+    return url.startsWith(`${process.env.S3_ENDPOINT}/${S3_BUCKET}/`) && !url.includes('..')
+  }
+
   static getKeyFromUrl(url) {
     if (!url) return null
     const bucketUrl = `${process.env.S3_ENDPOINT}/${S3_BUCKET}/`

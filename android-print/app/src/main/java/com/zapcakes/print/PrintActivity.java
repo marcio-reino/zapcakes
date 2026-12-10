@@ -23,11 +23,25 @@ public class PrintActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Context app = getApplicationContext();
-        byte[] data = decode(getIntent());
         finish(); // volta para o PDV na hora; a impressão segue por trás
 
+        // Qualquer site pode abrir o link: limite de trabalhos por minuto, teto de tamanho e só os comandos do PDV
+        if (!EscPosGuard.takeSlot(app)) {
+            toast(app, EscPosGuard.TOO_MANY);
+            return;
+        }
+        boolean[] tooBig = {false};
+        byte[] data = decode(getIntent(), tooBig);
+        if (tooBig[0]) {
+            toast(app, EscPosGuard.TOO_BIG);
+            return;
+        }
         if (data == null || data.length == 0) {
             toast(app, "ZapCakes Print: cupom vazio ou inválido");
+            return;
+        }
+        if (!EscPosGuard.allowed(data)) {
+            toast(app, EscPosGuard.REFUSED);
             return;
         }
         if (!Printer.configured(app)) {
@@ -48,8 +62,11 @@ public class PrintActivity extends Activity {
         }, "zapcakes-print").start();
     }
 
-    /** "zapcakesprint:base64,AAAA" → bytes. Tolera o "+" virar espaço e o texto vir codificado (%2B...). */
-    static byte[] decode(Intent intent) {
+    /**
+     * "zapcakesprint:base64,AAAA" → bytes. Tolera o "+" virar espaço e o texto vir codificado (%2B...).
+     * Cupom maior que EscPosGuard.MAX_BYTES: devolve null com tooBig[0] = true.
+     */
+    static byte[] decode(Intent intent, boolean[] tooBig) {
         String s = intent == null ? null : intent.getDataString();
         if (s == null) return null;
         int i = s.indexOf("base64,");
@@ -61,11 +78,16 @@ public class PrintActivity extends Activity {
             // segue com o texto como veio
         }
         b64 = b64.replace(' ', '+').trim();
+        // Texto maior que o teto já em base64: nem decodifica
+        if (b64.length() > (EscPosGuard.MAX_BYTES / 3 + 1) * 4) { tooBig[0] = true; return null; }
+        byte[] data;
         try {
-            return Base64.decode(b64, Base64.DEFAULT);
+            data = Base64.decode(b64, Base64.DEFAULT);
         } catch (IllegalArgumentException e) {
             return null;
         }
+        if (data.length > EscPosGuard.MAX_BYTES) { tooBig[0] = true; return null; }
+        return data;
     }
 
     static String reason(Exception e) {
