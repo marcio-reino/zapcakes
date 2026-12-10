@@ -1,12 +1,12 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import toast from 'react-hot-toast'
-import { FiPlus, FiEdit2, FiAlertTriangle, FiRefreshCw } from 'react-icons/fi'
+import { FiPlus, FiEdit2, FiAlertTriangle } from 'react-icons/fi'
 import { LuPackage } from 'react-icons/lu'
 import api from '../../services/api.js'
 import { brl, matchesName } from './pdvUtils.js'
 import { PdvProductForm } from './PdvProductForm.jsx'
 import { useListKeys } from './pdvListKeys.js'
-import { PdvListModal, ListInfo, listFooterPrimary, listFooterSecondary, listRowClass, listCardClass, listTableClass, listTheadClass, listTbodyClass, listCardsClass } from './PdvListModal.jsx'
+import { PdvListModal, ListInfo, listFooterPrimary, listRowClass, listCardClass, listTableClass, listTheadClass, listTbodyClass, listCardsClass } from './PdvListModal.jsx'
 
 // Cadastro geral de produtos dentro do PDV: todos os produtos da conta (no PDV ou não),
 // com venda, estoque, fiscal e fornecedores. Busca, novo produto e edição.
@@ -106,15 +106,15 @@ export function ProductsModal({ categories, onClose, onChanged, onRefreshCatalog
           {counts.low > 0 && <span className="text-amber-600 dark:text-amber-400"> · {counts.low} com estoque baixo</span>}
         </>}
         onClose={onClose}
+        onRefresh={refresh}
+        refreshing={refreshing}
+        refreshTitle="Atualizar produtos (traz o que foi alterado no painel)"
         search={{ ref: searchRef, value: query, onChange: setQuery, onKeyDown: nav.onKeyDown, placeholder: 'Buscar por nome, código de barras, categoria, NCM ou fornecedor', label: 'Buscar produto' }}
         filters={FILTERS}
         filter={filter}
         onFilter={setFilter}
         listRef={listRef}
         footer={<>
-          <button onClick={refresh} disabled={refreshing} title="Traz de novo os produtos, inclusive o que foi alterado no painel" className={listFooterSecondary}>
-            <FiRefreshCw size={18} className={refreshing ? 'animate-spin' : ''} /> Atualizar produtos
-          </button>
           <button onClick={() => setEditing('new')} className={listFooterPrimary}>
             <FiPlus size={20} /> Novo produto
           </button>

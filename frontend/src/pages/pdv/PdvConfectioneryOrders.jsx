@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import toast from 'react-hot-toast'
-import { FiPrinter, FiTruck, FiCalendar, FiPhone, FiMessageSquare, FiCloudOff, FiRefreshCw } from 'react-icons/fi'
+import { FiPrinter, FiTruck, FiCalendar, FiPhone, FiMessageSquare, FiCloudOff } from 'react-icons/fi'
 import { LuCake } from 'react-icons/lu'
 import api from '../../services/api.js'
 import PhotoViewer from '../../components/PhotoViewer.jsx'
@@ -8,7 +8,7 @@ import { brl, matchesName } from './pdvUtils.js'
 import { showCachedThenFetch, cacheTime } from './pdvCache.js'
 import { useListKeys } from './pdvListKeys.js'
 import { PdvModal } from './PdvModals.jsx'
-import { PdvListModal, ListInfo, listFooterSecondary, listRowClass, listCardClass, listTableClass, listTheadClass, listTbodyClass, listCardsClass } from './PdvListModal.jsx'
+import { PdvListModal, ListInfo, listRowClass, listCardClass, listTableClass, listTheadClass, listTbodyClass, listCardsClass } from './PdvListModal.jsx'
 
 // Pedidos da confeitaria (site, WhatsApp, painel) dentro do PDV: botão no cabeçalho, igual em todos os caixas.
 // Lista dos últimos 60 dias no molde padrão dos modais de lista (PdvListModal, o mesmo de Produtos); cada pedido
@@ -178,16 +178,14 @@ export function ConfectioneryOrdersModal({ onClose, onPrint, seenId = 0, onSeen 
           </p>
         )}
         onClose={onClose}
+        onRefresh={refresh}
+        refreshing={refreshing}
+        refreshTitle="Atualizar pedidos (traz os que acabaram de chegar)"
         search={{ ref: searchRef, value: query, onChange: setQuery, onKeyDown: nav.onKeyDown, placeholder: 'Buscar por número, cliente, telefone, produto ou tema', label: 'Buscar pedido' }}
         filters={FILTERS}
         filter={filter}
         onFilter={setFilter}
         listRef={listRef}
-        footer={
-          <button onClick={refresh} disabled={refreshing} title="Traz de novo os pedidos, inclusive os que acabaram de chegar" className={listFooterSecondary}>
-            <FiRefreshCw size={18} className={refreshing ? 'animate-spin' : ''} /> Atualizar pedidos
-          </button>
-        }
       >
         {!list ? (
           <p className="p-10 text-center text-gray-500">Carregando pedidos…</p>

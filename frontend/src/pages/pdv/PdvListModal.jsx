@@ -1,4 +1,4 @@
-import { FiX, FiSearch } from 'react-icons/fi'
+import { FiX, FiSearch, FiRefreshCw } from 'react-icons/fi'
 
 // Molde padrão dos modais de lista do PDV (Produtos, Pedidos da confeitaria e os próximos):
 // título grande com resumo, busca com ↑ ↓ e Enter, filtros em pílulas, lista (tabela no PC, cartões no tablet
@@ -7,7 +7,8 @@ import { FiX, FiSearch } from 'react-icons/fi'
 // search: { ref, value, onChange(texto), onKeyDown, placeholder, label }
 // filters: [[id, rótulo]]; filter: id marcado; onFilter(id)
 // listRef: vai na área da lista (a navegação pelo teclado rola até o item marcado)
-export function PdvListModal({ title, subtitle, notice, onClose, search, filters, filter, onFilter, listRef, footer, children }) {
+// onRefresh: botão de atualizar (só o ícone) no topo, ao lado do Fechar; refreshing gira o ícone; refreshTitle é a dica
+export function PdvListModal({ title, subtitle, notice, onClose, onRefresh, refreshing = false, refreshTitle = 'Atualizar', search, filters, filter, onFilter, listRef, footer, children }) {
   return (
     <div className="fixed inset-0 z-50 flex items-stretch md:items-center justify-center bg-black/50 animate-fadeIn">
       <div className="w-full h-[100dvh] md:h-[88vh] md:max-w-6xl md:mx-6 bg-white dark:bg-gray-900 md:rounded-2xl shadow-2xl overflow-hidden flex flex-col" role="dialog" aria-label={title}>
@@ -19,7 +20,14 @@ export function PdvListModal({ title, subtitle, notice, onClose, search, filters
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{subtitle}</p>
               {notice}
             </div>
-            <button onClick={onClose} className="p-2 -mr-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="Fechar"><FiX size={24} /></button>
+            <div className="flex items-center gap-1 -mr-2">
+              {onRefresh && (
+                <button onClick={onRefresh} disabled={refreshing} className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-60" title={refreshTitle} aria-label={refreshTitle}>
+                  <FiRefreshCw size={22} className={refreshing ? 'animate-spin' : ''} />
+                </button>
+              )}
+              <button onClick={onClose} className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="Fechar"><FiX size={24} /></button>
+            </div>
           </div>
 
           {search && (
