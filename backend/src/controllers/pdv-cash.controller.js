@@ -171,24 +171,33 @@ export class PdvCashController {
     return sales.map(presentSale)
   }
 
-  // Pedidos da confeitaria (site, WhatsApp, painel) feitos enquanto este caixa esteve aberto. Aparecem em todos os caixas.
-  // Os pedidos criados por uma venda do PDV já aparecem na própria venda e ficam de fora.
-  async orders(request, reply) {
-    const session = await loadSession(request.user.id, request.params.id)
-    if (!session) return reply.status(404).send({ error: 'Caixa não encontrado' })
+  // Pedidos da confeitaria (site, WhatsApp, painel) dos últimos 60 dias, para o botão "Pedidos da confeitaria" do PDV
+  // (o mesmo em todos os caixas). Os pedidos criados por uma venda do PDV já aparecem na própria venda e ficam de fora.
+  async orders(request) {
     const userId = request.user.id
+    const since = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000)
     const [orders, settings] = await Promise.all([
       prisma.order.findMany({
-        where: { userId, sale: { is: null }, createdAt: { gte: session.openedAt, lte: session.closedAt || new Date() } },
+        where: { userId, sale: { is: null }, createdAt: { gte: since } },
         include: orderSummaryInclude,
         orderBy: { createdAt: 'desc' },
-        take: 200,
+        take: 300,
       }),
       prisma.pdvSettings.findUnique({ where: { userId }, select: { orderShowPrices: true } }),
     ])
     // Código público (UUID) para o QR Code da ficha; valores só com "Mostrar os valores" ligado nas configurações do PDV
     await ensurePublicIds(orders)
     return orders.map((o) => orderSummary(o, { prices: !!settings?.orderShowPrices }))
+  }
+
+  // Último pedido da confeitaria (para a bolinha vermelha de pedido novo no PDV): consulta leve, chamada de tempos em tempos
+  async latestOrder(request) {
+    const last = await prisma.order.findFirst({
+      where: { userId: request.user.id, sale: { is: null } },
+      orderBy: { id: 'desc' },
+      select: { id: true },
+    })
+    return { lastId: last?.id || 0 }
   }
 
   // Grava a venda. Reenviar a mesma venda (mesmo clientId) devolve a já gravada, sem duplicar.

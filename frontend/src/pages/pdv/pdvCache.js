@@ -55,11 +55,11 @@ export async function refreshOfflineCopies(sessionId) {
   const jobs = [
     cachedGet('registers', '/pdv/registers'),
     cachedGet('logs.recent', '/pdv/logs', { limit: 20 }),
+    cachedGet('orders', '/pdv/orders'),
   ]
   if (sessionId) {
     jobs.push(cachedGet(`sales.${sessionId}`, `/pdv/session/${sessionId}/sales`))
     jobs.push(cachedGet(`session.${sessionId}`, `/pdv/session/${sessionId}`))
-    jobs.push(cachedGet(`orders.${sessionId}`, `/pdv/session/${sessionId}/orders`))
   }
   await Promise.allSettled(jobs)
 }

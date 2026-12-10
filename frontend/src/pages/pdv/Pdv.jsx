@@ -5,7 +5,7 @@ import {
   FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiSettings, FiLock, FiSearch, FiFileText,
   FiChevronDown, FiChevronLeft, FiCalendar,
 } from 'react-icons/fi'
-import { LuScanBarcode, LuScale, LuPackagePlus, LuPackage, LuFileInput, LuTruck } from 'react-icons/lu'
+import { LuScanBarcode, LuScale, LuPackagePlus, LuPackage, LuFileInput, LuTruck, LuCake } from 'react-icons/lu'
 import { useTheme } from '../../contexts/ThemeContext.jsx'
 import { useAuth } from '../../contexts/AuthContext.jsx'
 import api from '../../services/api.js'
@@ -21,6 +21,7 @@ import { PdvProductForm } from './PdvProductForm.jsx'
 import { PdvInvoiceImport } from './PdvInvoiceImport.jsx'
 import { PayablesBadge, PayablesPanel, usePayablesSummary, usePayablesDailyAlert } from './PdvPayables.jsx'
 import { SalesPanel } from './PdvSalesPanel.jsx'
+import { ConfectioneryOrdersModal, PulseDot, useOrdersAlert } from './PdvConfectioneryOrders.jsx'
 import { usePdvSync } from './pdvOffline.js'
 import { useInstallApp } from './pdvInstall.js'
 import { InstallHelpModal } from './PdvInstallHelp.jsx'
@@ -110,6 +111,7 @@ export default function Pdv() {
   const { user } = useAuth()
   const { products, categories, hasData, loading, error, reload } = usePdvCatalog(user?.id)
   const { summary: payables, reload: reloadPayables } = usePayablesSummary()
+  const ordersAlert = useOrdersAlert(user?.id) // bolinha vermelha de pedido da confeitaria novo
   const app = useInstallApp()
 
   // Instalar como app: janela do navegador (Chrome/Edge) ou passo a passo (iPhone e outros)
@@ -629,6 +631,16 @@ export default function Pdv() {
           </span>
         </div>
         <div className="flex-1" />
+        {/* Pedidos da confeitaria (site, WhatsApp, painel): bolinha vermelha pulsando com pedido novo ainda não visto */}
+        <button
+          onClick={() => setModal({ type: 'orders', seenId: ordersAlert.seenId })}
+          className="relative p-2 rounded-lg hover:bg-white/10"
+          title={ordersAlert.hasNew ? 'Pedidos da confeitaria · pedido novo' : 'Pedidos da confeitaria'}
+          aria-label={ordersAlert.hasNew ? 'Pedidos da confeitaria, há pedido novo' : 'Pedidos da confeitaria'}
+        >
+          <LuCake size={21} />
+          {ordersAlert.hasNew && <PulseDot className="absolute top-1 right-1" />}
+        </button>
         {!app.installed && (
           <button onClick={installApp} className="p-2 rounded-lg hover:bg-white/10" title="Instalar o PDV como app" aria-label="Instalar o PDV como app">
             <FiDownload size={20} />
@@ -1065,14 +1077,15 @@ export default function Pdv() {
           <SalesPanel
             sessionId={sid}
             title={modal.title}
-            onPrint={(sale) => printReceipt(receiptFromSaved(sale, modal.title || session?.register?.name, mine ? session?.operatorName : null))}
-            onPrintOrder={printConfectioneryOrder}
-            queue={mine ? sync.queue : []}
+            onPrint={(sale) => printReceipt(receiptFromSaved(sale, modal.title || session?.register?.name, mine ? session?.operatorName : null))}            queue={mine ? sync.queue : []}
             onDiscard={sync.discard}
             onClose={() => (modal.back ? setModal(modal.back) : closeModal())}
           />
         )
       })()}
+      {modal?.type === 'orders' && (
+        <ConfectioneryOrdersModal seenId={modal.seenId} onSeen={ordersAlert.markSeen} onPrint={printConfectioneryOrder} onClose={closeModal} />
+      )}
       {modal?.type === 'registers' && (
         <RegistersModal
           currentRegisterId={session?.register?.id || readRegister()}
