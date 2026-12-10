@@ -6,7 +6,7 @@ import {
 import api from '../../services/api.js'
 import {
   readPrinterPrefs, savePrinterPrefs, readReceiptSettings, saveReceiptSettings, receiptLines, printSale, sampleSale, isAndroid, isWindows,
-  qrBlockCanvas,
+  qrBlockCanvas, receiptColumns,
 } from './pdvPrinter.js'
 
 // Central de configurações do PDV: menu lateral (mesmo estilo do painel) + conteúdo de cada seção.
@@ -360,12 +360,12 @@ function Switch({ checked, onChange, label }) {
 }
 
 // QR Code da loja com o texto ao lado, igual ao que sai no papel (mesma imagem mandada à impressora)
-function QrPreview({ qr, width }) {
+function QrPreview({ qr, width, eco }) {
   const src = useMemo(() => {
-    try { return qrBlockCanvas(qr, width).toDataURL() } catch { return null }
-  }, [qr.url, qr.text, width])
+    try { return qrBlockCanvas(qr, width, eco).toDataURL() } catch { return null }
+  }, [qr.url, qr.text, width, eco])
   if (!src) return null
-  return <img src={src} alt="QR Code da loja online" style={{ width: `${width}ch`, imageRendering: 'pixelated' }} className="block" />
+  return <img src={src} alt="QR Code da loja online" style={{ width: `${receiptColumns(width, eco)}ch`, imageRendering: 'pixelated' }} className={`block ${eco ? 'opacity-70' : ''}`} />
 }
 
 function PrinterSection() {
@@ -419,7 +419,7 @@ function PrinterSection() {
 
   const input = 'w-full px-4 py-3 md:py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-base md:text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-green-600'
   const label = 'block text-base lg:text-sm font-medium text-gray-700 dark:text-gray-300 mb-1'
-  const preview = form ? receiptLines(sampleSale(), form, prefs.width) : []
+  const preview = form ? receiptLines(sampleSale(), form, prefs.width, prefs.eco) : []
 
   return (
     <section className="space-y-8 max-w-4xl">
@@ -474,6 +474,13 @@ function PrinterSection() {
                 </button>
               ))}
             </div>
+          </div>
+          <div className="flex items-center justify-between gap-4 p-4 md:p-5">
+            <div>
+              <p className="font-semibold text-gray-900 dark:text-white">Modo econômico</p>
+              <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Letras mais finas e mais claras e linhas mais juntas: o cupom gasta cerca de 40% menos papel.</p>
+            </div>
+            <Switch checked={!!prefs.eco} onChange={(v) => update({ eco: v })} label="Modo econômico" />
           </div>
           <div className="flex items-center justify-between gap-4 p-4 md:p-5">
             <p className="text-sm text-gray-600 dark:text-gray-300">Confira se a impressora está ligada e configurada.</p>
@@ -546,9 +553,9 @@ function PrinterSection() {
             {/* Prévia do cupom */}
             <div className="justify-self-center">
               <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">Prévia</p>
-              <div className="bg-white text-black shadow-md ring-1 ring-black/10 rounded-sm px-3 py-4 font-mono text-[11px] leading-snug whitespace-pre" aria-label="Prévia do cupom">
-                {preview.map((l, i) => (l.qr ? <QrPreview key={i} qr={l.qr} width={prefs.width} /> : (
-                  <div key={i} className={`${l.align === 'center' ? 'text-center' : ''} ${l.bold ? 'font-bold' : ''} ${l.big ? 'text-[15px]' : ''} ${l.small ? 'text-[9px]' : ''}`}>{l.text || ' '}</div>
+              <div className={`bg-white shadow-md ring-1 ring-black/10 rounded-sm px-3 py-4 font-mono whitespace-pre ${prefs.eco ? 'text-[8.25px] leading-tight text-gray-600' : 'text-[11px] leading-snug text-black'}`} aria-label="Prévia do cupom">
+                {preview.map((l, i) => (l.qr ? <QrPreview key={i} qr={l.qr} width={prefs.width} eco={!!prefs.eco} /> : (
+                  <div key={i} className={`${l.align === 'center' ? 'text-center' : ''} ${l.bold ? (prefs.eco ? 'font-semibold' : 'font-bold') : ''} ${l.big ? 'text-[15px]' : ''} ${l.small && !prefs.eco ? 'text-[9px]' : ''}`}>{l.text || ' '}</div>
                 )))}
               </div>
             </div>

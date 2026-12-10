@@ -10,7 +10,12 @@ import { PAYMENT_METHODS } from './pdvUtils.js'
 // ---------------------------------------------------------------------------
 const PREFS_KEY = 'pdv.printer'
 const RECEIPT_KEY = 'pdv.receipt'
-export const DEFAULT_PREFS = { auto: false, width: 48 }
+export const DEFAULT_PREFS = { auto: false, width: 48, eco: false }
+
+// Modo econômico: letra menor e mais fina (fonte B da térmica, 9 pontos de largura), linhas mais juntas,
+// sem letra dupla e impressão mais clara. Cabem mais caracteres por linha: 64 no papel de 80 mm e 42 no de 58 mm.
+export const ECO = { LINE_DOTS: 20, DENSITY: 252 } // 20 pontos entre linhas (o normal é ~30); densidade -4 (≈ 80%)
+export const receiptColumns = (width, eco) => (eco ? (width <= 32 ? 42 : 64) : width)
 
 export function readPrinterPrefs() {
   let prefs
@@ -67,15 +72,15 @@ const pair = (left, right, w) => {
 
 // sale: { number, soldAt, items: [{ name, qty, soldBy, price, total }], subtotal, discount, total,
 //         payments: [{ method, amount }], change, customerDocument, order: { number, customerName }, registerName, operatorName, offline }
-export function receiptLines(sale, settings, width = 48) {
-  const w = width
+export function receiptLines(sale, settings, width = 48, eco = false) {
+  const w = receiptColumns(width, eco)
   const L = []
   const push = (text, opt = {}) => L.push({ text, ...opt })
   const rule = () => push('-'.repeat(w))
 
   // Cabeçalho: nome da empresa (sempre) + linha configurada
   const company = (settings.companyName || 'ZapCakes').trim()
-  const big = company.length <= Math.floor(w / 2)
+  const big = !eco && company.length <= Math.floor(w / 2)
   for (const t of wrap(company, big ? Math.floor(w / 2) : w)) push(t, { align: 'center', bold: true, big })
   if (settings.receiptHeader) for (const t of wrap(settings.receiptHeader, w)) push(t, { align: 'center' })
   rule()
@@ -100,7 +105,7 @@ export function receiptLines(sale, settings, width = 48) {
     push(pair('Subtotal', `R$ ${money(sale.subtotal)}`, w))
     push(pair('Desconto', `-R$ ${money(sale.discount)}`, w))
   }
-  push(pair('TOTAL', `R$ ${money(sale.total)}`, Math.floor(w / 2)), { bold: true, big: true })
+  push(pair('TOTAL', `R$ ${money(sale.total)}`, eco ? w : Math.floor(w / 2)), { bold: true, big: !eco })
   for (const p of sale.payments || []) push(pair(methodName(p.method), `R$ ${money(p.amount)}`, w))
   if (sale.change > 0) push(pair('Troco', `R$ ${money(sale.change)}`, w), { bold: true })
   if (sale.customerDocument) push(`CPF/CNPJ: ${sale.customerDocument}`)
@@ -112,10 +117,10 @@ export function receiptLines(sale, settings, width = 48) {
   if (footer.length || qr) rule()
   for (const f of footer) for (const t of wrap(f, w)) push(t, { align: 'center' })
   if (qr) {
-    if (footer.length) push('')
+    if (footer.length && !eco) push('')
     push('', { qr })
   }
-  push('')
+  if (!eco) push('')
   push('Não é documento fiscal', { align: 'center', small: true })
   return L
 }
@@ -140,18 +145,19 @@ const wrapPx = (ctx, text, maxW) => {
 }
 
 // Devolve um canvas (branco e preto, já sem tons de cinza) com o QR à esquerda e o texto à direita
-export function qrBlockCanvas({ url, text }, width = 48) {
+export function qrBlockCanvas({ url, text }, width = 48, eco = false) {
   const W = paperDots(width)
   const code = qrcode(0, 'M')
   code.addData(url)
   code.make()
   const n = code.getModuleCount()
-  const scale = Math.max(3, Math.floor((W >= 576 ? 168 : 136) / n))
+  const target = eco ? (W >= 576 ? 132 : 112) : (W >= 576 ? 168 : 136) // no econômico o QR fica um pouco menor
+  const scale = Math.max(3, Math.floor(target / n))
   const size = n * scale
 
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
-  const fontPx = W >= 576 ? 24 : 20
+  const fontPx = eco ? (W >= 576 ? 20 : 18) : (W >= 576 ? 24 : 20)
   const lineH = Math.round(fontPx * 1.25)
   const gap = 18
   const textX = size + gap
@@ -237,14 +243,18 @@ function encode(text) {
   return out
 }
 
-export function toEscPos(lines, width = 48) {
+export function toEscPos(lines, width = 48, eco = false) {
   const b = [0x1b, 0x40, 0x1b, 0x74, 3] // inicia + tabela PC860
+  if (eco) {
+    b.push(0x1b, 0x33, ECO.LINE_DOTS) // linhas mais juntas
+    b.push(0x1d, 0x28, 0x4b, 2, 0, 0x31, ECO.DENSITY) // impressão mais clara (térmicas que aceitam GS ( K; as outras ignoram)
+  }
   let align = -1
   for (const l of lines) {
     if (l.qr) {
       if (align !== 0) { b.push(0x1b, 0x61, 0); align = 0 }
       try {
-        for (const x of rasterBytes(qrBlockCanvas(l.qr, width))) b.push(x)
+        for (const x of rasterBytes(qrBlockCanvas(l.qr, width, eco))) b.push(x)
         b.push(0x0a)
       } catch { /* sem canvas: o cupom sai sem o QR */ }
       continue
@@ -252,12 +262,13 @@ export function toEscPos(lines, width = 48) {
     const a = l.align === 'center' ? 1 : l.align === 'right' ? 2 : 0
     if (a !== align) { b.push(0x1b, 0x61, a); align = a }
     b.push(0x1b, 0x45, l.bold ? 1 : 0) // negrito
-    b.push(0x1d, 0x21, l.big ? 0x11 : 0x00) // letra dupla
-    b.push(0x1b, 0x4d, l.small ? 1 : 0) // fonte menor
+    b.push(0x1d, 0x21, l.big && !eco ? 0x11 : 0x00) // letra dupla
+    b.push(0x1b, 0x4d, l.small || eco ? 1 : 0) // fonte menor (no econômico, o cupom todo)
     b.push(...encode(l.text), 0x0a)
   }
   b.push(0x1b, 0x45, 0, 0x1d, 0x21, 0, 0x1b, 0x4d, 0)
-  b.push(0x1b, 0x64, 5) // avança o papel
+  if (eco) b.push(0x1b, 0x32, 0x1d, 0x28, 0x4b, 2, 0, 0x31, 0) // espaço e densidade normais de novo (o avanço até a lâmina não muda)
+  b.push(0x1b, 0x64, eco ? 2 : 5) // margem no fim (o corte já leva o papel até a lâmina)
   b.push(0x1d, 0x56, 66, 0) // corta
   return new Uint8Array(b)
 }
@@ -284,13 +295,13 @@ function printViaZapCakesPrint(bytes) {
 
 // Imprime o cupom da venda. Devolve uma mensagem de erro (texto) ou null.
 export function printSale(sale, { prefs = readPrinterPrefs(), settings = readReceiptSettings() } = {}) {
-  const lines = receiptLines(sale, settings, prefs.width)
+  const lines = receiptLines(sale, settings, prefs.width, prefs.eco)
   if (isWindows()) {
-    printViaWindowsDriver(toEscPos(lines, prefs.width))
+    printViaWindowsDriver(toEscPos(lines, prefs.width, prefs.eco))
     return null
   }
   if (!isAndroid()) return 'A impressão do cupom usa o driver ZapCakes Print, disponível para Android e Windows.'
-  printViaZapCakesPrint(toEscPos(lines, prefs.width))
+  printViaZapCakesPrint(toEscPos(lines, prefs.width, prefs.eco))
   return null
 }
 
