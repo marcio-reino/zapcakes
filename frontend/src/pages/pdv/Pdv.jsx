@@ -930,7 +930,7 @@ export default function Pdv() {
         />
       )}
       {modal?.type === 'payment' && (
-        <PaymentModal subtotal={subtotal} initialMethod={modal.method} onClose={closeModal} onSubmit={submitSale} onFinish={finishSale} onPrint={() => printReceipt(lastReceiptRef.current)} />
+        <PaymentModal subtotal={subtotal} initialMethod={modal.method} onClose={closeModal} onSubmit={submitSale} onFinish={finishSale} onPrint={readPrinterPrefs().auto ? null : () => printReceipt(lastReceiptRef.current)} />
       )}
       {modal?.type === 'weight' && (
         <WeightModal
