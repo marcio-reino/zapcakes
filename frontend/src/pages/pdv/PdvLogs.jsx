@@ -62,6 +62,11 @@ export function LogsModal({ onClose, pending = [], session = null }) {
   const load = useCallback(async (before = null) => {
     const id = ++reqId.current
     setLoading(true)
+    // Primeira tela: mostra na hora a cópia dos últimos registros (filtrada aqui) enquanto busca no servidor
+    if (!before) {
+      const copy = cacheGet('logs.recent')
+      if (copy) setItems((prev) => prev ?? copy.data.items.filter((l) => matches(l, { filter, q: debounced, date })))
+    }
     try {
       const params = { limit: 100 }
       if (filter) params.category = filter

@@ -3,7 +3,7 @@ import toast from 'react-hot-toast'
 import { FiX, FiChevronDown, FiChevronUp, FiSlash, FiArrowUpCircle, FiArrowDownCircle, FiPrinter, FiCloudOff } from 'react-icons/fi'
 import api from '../../services/api.js'
 import { PAYMENT_METHODS, brl, kg } from './pdvUtils.js'
-import { cachedGet, cacheTime } from './pdvCache.js'
+import { showCachedThenFetch, cacheTime } from './pdvCache.js'
 
 const timeOf = (d) => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 const methodName = (id) => PAYMENT_METHODS.find((m) => m.id === id)?.short || id
@@ -20,13 +20,14 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
 
   const load = useCallback(async () => {
     try {
-      const [salesRes, sessionRes] = await Promise.all([
-        cachedGet(`sales.${sessionId}`, `/pdv/session/${sessionId}/sales`),
-        cachedGet(`session.${sessionId}`, `/pdv/session/${sessionId}`),
+      // Cópia na hora; atualiza quando o servidor responder
+      await Promise.all([
+        showCachedThenFetch(`sales.${sessionId}`, `/pdv/session/${sessionId}/sales`, null, (r) => {
+          setSales(r.data)
+          setOfflineAt(r.offline ? r.at : null)
+        }),
+        showCachedThenFetch(`session.${sessionId}`, `/pdv/session/${sessionId}`, null, (r) => setMovements(r.data.movements || [])),
       ])
-      setSales(salesRes.data)
-      setMovements(sessionRes.data.movements || [])
-      setOfflineAt(salesRes.offline || sessionRes.offline ? Math.min(salesRes.at, sessionRes.at) : null)
     } catch {
       setSales((s) => s || [])
       toast.error(navigator.onLine ? 'Erro ao carregar a movimentação do caixa' : 'Sem internet e sem cópia deste caixa no aparelho')

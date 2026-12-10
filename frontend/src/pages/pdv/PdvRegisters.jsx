@@ -4,7 +4,7 @@ import { FiX, FiPlus, FiEdit2, FiPower, FiChevronRight, FiMonitor, FiCloudOff } 
 import api from '../../services/api.js'
 import { brl } from './pdvUtils.js'
 import { usePasswordConfirm } from './PdvPasswordConfirm.jsx'
-import { cachedGet, cacheTime } from './pdvCache.js'
+import { showCachedThenFetch, cacheTime } from './pdvCache.js'
 
 // Caixas do PDV: cadastro (novo, renomear, desativar/ativar; caixa nunca é excluído) e situação de cada um.
 // Tocar num caixa abre o resumo das vendas do caixa aberto (ou do último, se estiver fechado).
@@ -23,9 +23,11 @@ export function RegistersModal({ currentRegisterId, onClose, onOpenSales }) {
 
   const load = useCallback(async () => {
     try {
-      const r = await cachedGet('registers', '/pdv/registers')
-      setList(r.data)
-      setOfflineAt(r.offline ? r.at : null)
+      // Cópia na hora; atualiza quando o servidor responder
+      await showCachedThenFetch('registers', '/pdv/registers', null, (r) => {
+        setList(r.data)
+        setOfflineAt(r.offline ? r.at : null)
+      })
     } catch {
       toast.error('Não foi possível carregar os caixas')
       setList((l) => l || [])

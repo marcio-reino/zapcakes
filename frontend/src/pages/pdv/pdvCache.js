@@ -32,7 +32,23 @@ export async function cachedGet(name, url, params) {
   }
 }
 
-export const cacheTime = (at) => (at ? new Date(at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '')
+// Mostra a cópia na hora e atualiza por trás. `apply({ data, at, offline })` é chamado com a cópia (offline: false,
+// ainda tentando), depois com os dados novos ou, sem resposta do servidor, de novo com a cópia e offline: true.
+// Tablet no Wi-Fi sem internet "acha" que está online: sem isso a tela esperaria o tempo limite para mostrar algo.
+export async function showCachedThenFetch(name, url, params, apply) {
+  const copy = cacheGet(name)
+  if (copy) apply({ data: copy.data, at: copy.at, offline: false })
+  try {
+    const fresh = await cachedGet(name, url, params)
+    apply(fresh)
+    return fresh
+  } catch (err) {
+    if (copy) { apply({ data: copy.data, at: copy.at, offline: true }); return null }
+    throw err
+  }
+}
+
+export const cacheTime =(at) => (at ? new Date(at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '')
 
 // Baixa de tempos em tempos o que o PDV precisa ver sem internet
 export async function refreshOfflineCopies(sessionId) {
