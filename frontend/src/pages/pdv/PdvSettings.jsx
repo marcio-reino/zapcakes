@@ -347,7 +347,7 @@ const WIDTHS = [[48, '80 mm'], [32, '58 mm']]
 // Drivers de impressão: app Android (APK) e programa para Windows (EXE), servidos pelo próprio ZapCakes
 const PRINT_DRIVERS = [
   { id: 'android', label: 'Android', file: 'zapcakes-print.apk', url: '/downloads/zapcakes-print.apk', version: '1.1.3' },
-  { id: 'windows', label: 'Windows', file: 'ZapCakesPrint.exe', url: '/downloads/ZapCakesPrint.exe', version: '1.0.0' },
+  { id: 'windows', label: 'Windows', file: 'ZapCakesPrint.exe', url: '/downloads/ZapCakesPrint.exe', version: '1.1.0' },
 ]
 
 function Switch({ checked, onChange, label }) {
@@ -481,7 +481,7 @@ function PrinterSection() {
           <div className="flex flex-wrap items-center justify-between gap-4 p-4 md:p-5">
             <div>
               <p className="font-semibold text-gray-900 dark:text-white">Qualidade da impressão</p>
-              <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Nos modos econômicos as letras saem mais finas e mais claras e a impressora aquece menos. O tamanho do cupom não muda.</p>
+              <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Nos modos econômicos as letras saem mais claras (só parte dos pontos é impressa) e a impressora aquece menos. O tamanho do cupom não muda. No Windows, precisa do driver 1.1.0 ou mais novo.</p>
             </div>
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Qualidade da impressão">
               {Object.entries(PRINT_QUALITY).map(([id, q]) => (

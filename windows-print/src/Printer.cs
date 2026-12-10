@@ -98,18 +98,40 @@ namespace ZapCakesPrint
     {
         // ------------------------------------------------------------------ link do PDV
 
-        /// <summary>"zapcakesprint:base64,AAAA" → bytes. Tolera texto codificado (%2B), "+" virando espaço e "/" no fim.</summary>
+        /// <summary>"zapcakesprint:base64,AAAA" ou "zapcakesprint:deflate,AAAA" (cupom compactado, para caber no link) → bytes.
+        /// Tolera texto codificado (%2B), "+" virando espaço e "/" no fim.</summary>
         public static byte[] DecodeLink(string url)
         {
             if (url == null) return null;
-            int i = url.IndexOf("base64,", StringComparison.OrdinalIgnoreCase);
-            if (i < 0) return null;
-            string b64 = url.Substring(i + 7);
+            bool packed = false;
+            int i = url.IndexOf("deflate,", StringComparison.OrdinalIgnoreCase);
+            if (i >= 0) { packed = true; i += 8; }
+            else
+            {
+                i = url.IndexOf("base64,", StringComparison.OrdinalIgnoreCase);
+                if (i < 0) return null;
+                i += 7;
+            }
+            string b64 = url.Substring(i);
             if (b64.IndexOf('%') >= 0) b64 = Uri.UnescapeDataString(b64);
             b64 = b64.Replace(' ', '+').Trim().TrimEnd('/');
+            if (packed) b64 = b64.Replace('-', '+').Replace('_', '/'); // o compactado vem em base64url (sem "/", que o Windows pode juntar no fim)
             while (b64.Length % 4 != 0) b64 += "=";
-            try { return Convert.FromBase64String(b64); }
+            byte[] raw;
+            try { raw = Convert.FromBase64String(b64); }
             catch (FormatException) { return null; }
+            if (!packed) return raw;
+            try
+            {
+                using (MemoryStream input = new MemoryStream(raw))
+                using (System.IO.Compression.DeflateStream z = new System.IO.Compression.DeflateStream(input, System.IO.Compression.CompressionMode.Decompress))
+                using (MemoryStream output = new MemoryStream())
+                {
+                    z.CopyTo(output);
+                    return output.ToArray();
+                }
+            }
+            catch (InvalidDataException) { return null; }
         }
 
         // ------------------------------------------------------------------ envio

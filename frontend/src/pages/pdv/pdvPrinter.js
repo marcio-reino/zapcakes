@@ -3,6 +3,7 @@
 // com acentos em PC860 e corte), mandado pelo app ZapCakes Print no tablet Android, que entrega na impressora
 // de rede configurada nele, sem janela de impressão.
 import qrcode from 'qrcode-generator'
+import { deflateSync } from 'fflate'
 import { PAYMENT_METHODS } from './pdvUtils.js'
 
 // ---------------------------------------------------------------------------
@@ -12,12 +13,14 @@ const PREFS_KEY = 'pdv.printer'
 const RECEIPT_KEY = 'pdv.receipt'
 export const DEFAULT_PREFS = { auto: false, width: 48, quality: 'normal' }
 
-// Qualidade da impressão: só muda o quanto a impressora aquece. O cupom tem o mesmo tamanho, as mesmas linhas e o mesmo QR.
-// density: GS ( K fn 49 (250 = -6 ≈ 70%, 253 = -3 ≈ 85%; null = a da impressora); bold: se o negrito continua.
+// Qualidade da impressão: o cupom tem sempre o mesmo tamanho, as mesmas linhas e o mesmo QR.
+// Nos modos econômicos o cupom é desenhado como imagem e só uma parte dos pontos de cada letra é impressa
+// (dots: 75 = apaga 1 em cada 4 pontos, 50 = apaga metade, em xadrez): letra mais clara e a cabeça aquece menos.
+// As térmicas comuns não aceitam comando para clarear (testado: GS ( K, DC2 #, ESC 7), por isso a imagem.
 export const PRINT_QUALITY = {
-  normal: { label: 'Normal', density: null, bold: true },
-  eco: { label: 'Econômica', density: 253, bold: false },
-  max: { label: 'Máxima economia', density: 250, bold: false },
+  normal: { label: 'Normal', dots: 100 },
+  eco: { label: 'Econômica', dots: 75 },
+  max: { label: 'Máxima economia', dots: 50 },
 }
 const qualityOf = (q) => PRINT_QUALITY[q] || PRINT_QUALITY.normal
 
@@ -163,7 +166,7 @@ export function qrBlockCanvas({ url, text }, width = 48, quality = 'normal') {
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
   const fontPx = W >= 576 ? 24 : 20
-  const weight = qualityOf(quality).bold ? 'bold' : 'normal' // nos modos econômicos o texto ao lado do QR sai sem negrito
+  const weight = 'bold'
   const lineH = Math.round(fontPx * 1.25)
   const gap = 18
   const textX = size + gap
@@ -201,18 +204,108 @@ export function qrBlockCanvas({ url, text }, width = 48, quality = 'normal') {
     d[i] = d[i + 1] = d[i + 2] = v
     d[i + 3] = 255
   }
+  // Nos modos econômicos o texto ao lado fica mais claro; o QR continua inteiro para o celular ler
+  if (lines.length) thinDots(d, W, size, qualityOf(quality).dots, textX)
   ctx.putImageData(img, 0, 0)
   return canvas
 }
 
-// Imagem do canvas em ESC/POS (GS v 0: 1 bit por ponto, 8 pontos por byte)
+// Apaga parte dos pontos pretos (a partir da coluna x0): 75 = 1 em cada 4, 50 = metade, em xadrez
+function thinDots(d, W, H, dots, x0 = 0) {
+  if (dots >= 100) return
+  for (let y = 0; y < H; y++) {
+    for (let x = x0; x < W; x++) {
+      const keep = dots >= 75 ? !(x % 2 === 1 && y % 2 === 1) : (x + y) % 2 === 0
+      if (!keep) { const i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255 }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Cupom inteiro como imagem (modos econômicos), com a mesma grade da fonte da impressora:
+// fonte A = 12 x 24 pontos, fonte B (small) = 9 pontos de largura, letra dupla = 24 x 48, 30 pontos por linha
+// ---------------------------------------------------------------------------
+const LINE_DOTS = 30
+const MONO = '"Consolas", "Courier New", "DejaVu Sans Mono", "Droid Sans Mono", monospace'
+
+export function receiptCanvas(lines, width = 48, quality = 'normal') {
+  const W = paperDots(width)
+  const qrs = new Map()
+  let H = 0
+  for (const l of lines) {
+    if (l.qr) {
+      let c = null
+      try { c = qrBlockCanvas(l.qr, width, quality) } catch { /* sem QR */ }
+      qrs.set(l, c)
+      H += (c ? c.height : 0) + LINE_DOTS
+    } else H += l.big ? LINE_DOTS * 2 : LINE_DOTS
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = W
+  canvas.height = H
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, W, H)
+  ctx.fillStyle = '#000'
+  ctx.textBaseline = 'top'
+
+  // Tamanho da letra que cabe na célula de cada fonte
+  ctx.font = `bold 100px ${MONO}`
+  const ratio = ctx.measureText('M').width / 100 || 0.6
+  const fontFor = (cell, cellH) => Math.min(Math.floor(cell / ratio), cellH)
+
+  const blocks = []
+  let y = 0
+  for (const l of lines) {
+    if (l.qr) {
+      const c = qrs.get(l)
+      if (c) { blocks.push([c, y]); y += c.height }
+      y += LINE_DOTS
+      continue
+    }
+    const cell = l.big ? 24 : l.small ? 9 : 12
+    const rowH = l.big ? LINE_DOTS * 2 : LINE_DOTS
+    const px = fontFor(cell, l.big ? 46 : l.small ? 17 : 23)
+    const cols = Math.floor(W / cell)
+    const chars = Array.from(String(l.text || '')).slice(0, cols)
+    const start = l.align === 'center' ? Math.floor((cols - chars.length) / 2) : l.align === 'right' ? cols - chars.length : 0
+    ctx.font = `bold ${px}px ${MONO}`
+    const top = y + Math.max(0, Math.floor(((l.big ? 48 : l.small ? 17 : 24) - px) / 2))
+    chars.forEach((ch, i) => {
+      if (ch === ' ') return
+      const w = ctx.measureText(ch).width
+      ctx.fillText(ch, (start + i) * cell + (cell - w) / 2, top)
+    })
+    y += rowH
+  }
+
+  // Preto ou branco e, nos modos econômicos, só parte dos pontos
+  const img = ctx.getImageData(0, 0, W, H)
+  const d = img.data
+  for (let i = 0; i < d.length; i += 4) {
+    const v = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 < 140 ? 0 : 255
+    d[i] = d[i + 1] = d[i + 2] = v
+    d[i + 3] = 255
+  }
+  thinDots(d, W, H, qualityOf(quality).dots)
+  ctx.putImageData(img, 0, 0)
+  for (const [c, top] of blocks) ctx.drawImage(c, 0, top) // QR já pronto (inteiro), por cima
+  return canvas
+}
+
+// Imagem do canvas em ESC/POS (GS v 0: 1 bit por ponto, 8 pontos por byte), em faixas de até 128 linhas
+// (algumas térmicas têm memória pequena para uma imagem só)
 function rasterBytes(canvas) {
   const W = canvas.width
   const H = canvas.height
   const rowBytes = Math.ceil(W / 8)
   const d = canvas.getContext('2d').getImageData(0, 0, W, H).data
-  const out = [0x1d, 0x76, 0x30, 0x00, rowBytes & 0xff, rowBytes >> 8, H & 0xff, H >> 8]
+  const out = []
   for (let y = 0; y < H; y++) {
+    if (y % 128 === 0) {
+      const h = Math.min(128, H - y)
+      out.push(0x1d, 0x76, 0x30, 0x00, rowBytes & 0xff, rowBytes >> 8, h & 0xff, h >> 8)
+    }
     for (let xb = 0; xb < rowBytes; xb++) {
       let byte = 0
       for (let bit = 0; bit < 8; bit++) {
@@ -250,9 +343,16 @@ function encode(text) {
 }
 
 export function toEscPos(lines, width = 48, quality = 'normal') {
-  const q = qualityOf(quality)
+  if (qualityOf(quality).dots < 100) {
+    // Modos econômicos: o cupom inteiro como imagem, com parte dos pontos apagados
+    try {
+      const b = [0x1b, 0x40, 0x1b, 0x61, 0]
+      for (const x of rasterBytes(receiptCanvas(lines, width, quality))) b.push(x)
+      b.push(0x1b, 0x64, 5, 0x1d, 0x56, 66, 0) // avança e corta
+      return new Uint8Array(b)
+    } catch { /* sem canvas: sai no modo normal */ }
+  }
   const b = [0x1b, 0x40, 0x1b, 0x74, 3] // inicia + tabela PC860
-  if (q.density !== null) b.push(0x1d, 0x28, 0x4b, 2, 0, 0x31, q.density) // impressão mais clara (térmicas que aceitam GS ( K; as outras ignoram)
   let align = -1
   for (const l of lines) {
     if (l.qr) {
@@ -265,13 +365,12 @@ export function toEscPos(lines, width = 48, quality = 'normal') {
     }
     const a = l.align === 'center' ? 1 : l.align === 'right' ? 2 : 0
     if (a !== align) { b.push(0x1b, 0x61, a); align = a }
-    b.push(0x1b, 0x45, l.bold && q.bold ? 1 : 0) // negrito (nos modos econômicos, nunca)
+    b.push(0x1b, 0x45, l.bold ? 1 : 0) // negrito
     b.push(0x1d, 0x21, l.big ? 0x11 : 0x00) // letra dupla
     b.push(0x1b, 0x4d, l.small ? 1 : 0) // fonte menor
     b.push(...encode(l.text), 0x0a)
   }
   b.push(0x1b, 0x45, 0, 0x1d, 0x21, 0, 0x1b, 0x4d, 0)
-  if (q.density !== null) b.push(0x1d, 0x28, 0x4b, 2, 0, 0x31, 0) // densidade normal de novo
   b.push(0x1b, 0x64, 5) // avança o papel
   b.push(0x1d, 0x56, 66, 0) // corta
   return new Uint8Array(b)
@@ -288,8 +387,13 @@ function toBase64(bytes) {
 
 function printViaWindowsDriver(bytes) {
   // ZapCakes Print para Windows: o link zapcakesprint: abre o driver instalado, que manda à impressora
-  // (na primeira vez o Chrome pergunta se pode abrir; marque "Sempre permitir")
-  window.location.href = `zapcakesprint:base64,${toBase64(bytes)}`
+  // (na primeira vez o Chrome pergunta se pode abrir; marque "Sempre permitir").
+  // O Windows limita o tamanho do link (~32 mil caracteres): cupom grande (imagem, modos econômicos) vai compactado,
+  // em base64url, e precisa do driver 1.1.0 ou mais novo.
+  const plain = toBase64(bytes)
+  if (plain.length < 20000) { window.location.href = `zapcakesprint:base64,${plain}`; return }
+  const packed = toBase64(deflateSync(bytes, { level: 9 })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  window.location.href = `zapcakesprint:deflate,${packed}`
 }
 
 function printViaZapCakesPrint(bytes) {

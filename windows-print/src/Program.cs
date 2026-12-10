@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("ZapCakes Print")]
 [assembly: AssemblyDescription("Driver de impressão do PDV ZapCakes")]
 [assembly: AssemblyCompany("ZapCakes")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace ZapCakesPrint
 {
@@ -19,7 +19,7 @@ namespace ZapCakesPrint
     /// </summary>
     static class Program
     {
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
 
         [STAThread]
         static int Main(string[] args)

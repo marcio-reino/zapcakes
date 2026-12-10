@@ -12,6 +12,7 @@
     "@mediapipe/tasks-vision": "1.2.3",
     "axios": "^1.7.0",
     "canvas-confetti": "^1.9.4",
+    "fflate": "^0.8.4",
     "jspdf": "^4.2.1",
     "qrcode-generator": "^2.0.4",
     "qrcode.react": "^4.2.0",
