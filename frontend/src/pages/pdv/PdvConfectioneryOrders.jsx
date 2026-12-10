@@ -1,15 +1,18 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import toast from 'react-hot-toast'
-import { FiX, FiSearch, FiChevronDown, FiChevronUp, FiPrinter, FiTruck, FiCalendar, FiPhone, FiMessageSquare, FiCloudOff, FiRefreshCw } from 'react-icons/fi'
+import { FiEye, FiPrinter, FiTruck, FiCalendar, FiPhone, FiMessageSquare, FiCloudOff, FiRefreshCw } from 'react-icons/fi'
 import { LuCake } from 'react-icons/lu'
 import api from '../../services/api.js'
 import PhotoViewer from '../../components/PhotoViewer.jsx'
 import { brl, matchesName } from './pdvUtils.js'
 import { showCachedThenFetch, cacheTime } from './pdvCache.js'
+import { useListKeys } from './pdvListKeys.js'
+import { PdvModal } from './PdvModals.jsx'
+import { PdvListModal, ListInfo, listFooterSecondary, listRowClass, listCardClass, listTableClass, listTheadClass, listTbodyClass, listCardsClass } from './PdvListModal.jsx'
 
 // Pedidos da confeitaria (site, WhatsApp, painel) dentro do PDV: botão no cabeçalho, igual em todos os caixas.
-// Lista dos últimos 60 dias com busca e filtros, no padrão do modal de Produtos; cada pedido abre um resumo
-// (itens, adicionais, fotos de inspiração com o tema, entrega, observações) e imprime a ficha.
+// Lista dos últimos 60 dias no molde padrão dos modais de lista (PdvListModal, o mesmo de Produtos); cada pedido
+// abre uma janela com o resumo (itens, adicionais, fotos de inspiração com o tema, entrega, observações) e imprime a ficha.
 
 const ORDER_STATUS = {
   PENDING: ['Pendente', 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-200'],
@@ -23,6 +26,7 @@ const ORDER_STATUS = {
 const DONE = ['DELIVERED', 'CANCELLED']
 const FILTERS = [
   ['open', 'Em aberto'],
+  ['new', 'Novos'],
   ['all', 'Todos'],
   ['delivered', 'Entregues'],
   ['cancelled', 'Cancelados'],
@@ -90,14 +94,16 @@ export function PulseDot({ className = '' }) {
   )
 }
 
-// seenId: último pedido já visto neste aparelho antes de abrir (os de número maior aparecem como "Novo")
+// Lista no mesmo padrão do modal de Produtos: tabela no PC, cartões no tablet e no celular, busca com ↑ ↓ e Enter,
+// e o pedido abre numa janela com o resumo e o botão Imprimir.
+// seenId: último pedido já visto neste aparelho antes de abrir (os mais novos aparecem como "Novo")
 export function ConfectioneryOrdersModal({ onClose, onPrint, seenId = 0, onSeen }) {
   const [list, setList] = useState(null)
   const [offlineAt, setOfflineAt] = useState(null)
   const [refreshing, setRefreshing] = useState(false)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('open')
-  const [open, setOpen] = useState(null)
+  const [viewing, setViewing] = useState(null) // pedido aberto na janela de detalhe
 
   const load = useCallback(async () => {
     try {
@@ -106,24 +112,27 @@ export function ConfectioneryOrdersModal({ onClose, onPrint, seenId = 0, onSeen 
         setOfflineAt(r.offline ? r.at : null)
         if (!r.offline && r.data?.length) onSeen?.(Math.max(...r.data.map((o) => o.id)))
       })
+      return true
     } catch {
       setList((l) => l || [])
       toast.error(navigator.onLine ? 'Não foi possível carregar os pedidos' : 'Sem internet e sem cópia dos pedidos no aparelho')
+      return false
     }
   }, [onSeen])
   useEffect(() => { load() }, [load])
 
   useEffect(() => {
-    function onKey(e) { if (e.key === 'Escape') onClose() }
+    function onKey(e) { if (e.key === 'Escape' && !viewing) onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, viewing])
 
   const shown = useMemo(() => {
     if (!list) return []
     const q = query.trim()
     return list.filter((o) => {
       if (filter === 'open' && DONE.includes(o.status)) return false
+      if (filter === 'new' && !(o.id > seenId)) return false
       if (filter === 'delivered' && o.status !== 'DELIVERED') return false
       if (filter === 'cancelled' && o.status !== 'CANCELLED') return false
       if (!q) return true
@@ -131,148 +140,250 @@ export function ConfectioneryOrdersModal({ onClose, onPrint, seenId = 0, onSeen 
       if (digits && digits === q.replace(/[\s#]/g, '') && String(o.number).includes(String(Number(digits)))) return true
       return matchesName(haystack(o), q)
     })
-  }, [list, query, filter])
+  }, [list, query, filter, seenId])
 
   const counts = useMemo(() => ({
     open: (list || []).filter((o) => !DONE.includes(o.status)).length,
     fresh: (list || []).filter((o) => o.id > seenId).length,
   }), [list, seenId])
 
+  // ↑ ↓ e Enter na busca para abrir o pedido marcado
+  const searchRef = useRef(null)
+  const listRef = useRef(null)
+  const nav = useListKeys({ items: shown, onOpen: setViewing, resetKey: `${query}|${filter}`, hasQuery: !!query.trim(), listRef })
+  const backToSearch = () => setTimeout(() => searchRef.current?.focus(), 50)
+
   async function refresh() {
     if (refreshing) return
     setRefreshing(true)
-    try { await load() } finally { setRefreshing(false) }
+    try {
+      if (await load()) toast.success('Pedidos atualizados')
+    } finally {
+      setRefreshing(false)
+      backToSearch()
+    }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-stretch md:items-center justify-center bg-black/50 animate-fadeIn">
-      <div className="w-full h-[100dvh] md:h-[88vh] md:max-w-4xl md:mx-6 bg-white dark:bg-gray-900 md:rounded-2xl shadow-2xl overflow-hidden flex flex-col" role="dialog" aria-label="Pedidos da confeitaria">
-        {/* Cabeçalho */}
-        <div className="shrink-0 px-4 md:px-8 pt-4 md:pt-7 pb-3 md:pb-4 border-b border-gray-200 dark:border-gray-700">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-3xl md:text-4xl font-bold text-gray-900 dark:text-white">Pedidos da confeitaria</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                {list ? `${counts.open} em aberto · últimos 60 dias` : 'Carregando…'}
-                {counts.fresh > 0 && <span className="text-red-600 dark:text-red-400 font-semibold"> · {counts.fresh} {counts.fresh === 1 ? 'novo' : 'novos'}</span>}
-              </p>
-              {offlineAt && (
-                <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
-                  <FiCloudOff /> Sem internet · dados de {cacheTime(offlineAt)}
-                </p>
-              )}
-            </div>
-            <div className="flex items-center gap-1">
-              <button onClick={refresh} disabled={refreshing} className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50" aria-label="Atualizar pedidos" title="Atualizar pedidos">
-                <FiRefreshCw size={20} className={refreshing ? 'animate-spin' : ''} />
-              </button>
-              <button onClick={onClose} className="p-2 -mr-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="Fechar"><FiX size={24} /></button>
-            </div>
+    <>
+      <PdvListModal
+        title="Pedidos da confeitaria"
+        subtitle={<>
+          {list ? `${counts.open} ${counts.open === 1 ? 'pedido em aberto' : 'pedidos em aberto'} · últimos 60 dias` : 'Carregando…'}
+          {counts.fresh > 0 && <span className="text-red-600 dark:text-red-400"> · {counts.fresh} {counts.fresh === 1 ? 'novo' : 'novos'}</span>}
+        </>}
+        notice={offlineAt && (
+          <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+            <FiCloudOff /> Sem internet · dados de {cacheTime(offlineAt)}
+          </p>
+        )}
+        onClose={onClose}
+        search={{ ref: searchRef, value: query, onChange: setQuery, onKeyDown: nav.onKeyDown, placeholder: 'Buscar por número, cliente, telefone, produto ou tema', label: 'Buscar pedido' }}
+        filters={FILTERS}
+        filter={filter}
+        onFilter={setFilter}
+        listRef={listRef}
+        footer={
+          <button onClick={refresh} disabled={refreshing} title="Traz de novo os pedidos, inclusive os que acabaram de chegar" className={listFooterSecondary}>
+            <FiRefreshCw size={18} className={refreshing ? 'animate-spin' : ''} /> Atualizar pedidos
+          </button>
+        }
+      >
+        {!list ? (
+          <p className="p-10 text-center text-gray-500">Carregando pedidos…</p>
+        ) : shown.length === 0 ? (
+          <div className="p-10 text-center text-gray-500">
+            <LuCake size={40} className="mx-auto mb-3 text-gray-300" />
+            {list.length === 0 ? 'Nenhum pedido da confeitaria nos últimos 60 dias.' : 'Nenhum pedido encontrado.'}
           </div>
+        ) : (
+          <>
+            {/* PC: tabela */}
+            <table className={listTableClass}>
+              <thead className={listTheadClass}>
+                <tr>
+                  <th className="text-left font-medium px-8 py-3">Pedido</th>
+                  <th className="text-left font-medium px-3 py-3">Feito em</th>
+                  <th className="text-left font-medium px-3 py-3">Previsão</th>
+                  <th className="text-left font-medium px-3 py-3">Itens</th>
+                  <th className="text-center font-medium px-3 py-3">Fotos</th>
+                  <th className="text-right font-medium px-3 py-3">Total</th>
+                  <th className="text-center font-medium px-3 py-3">Situação</th>
+                  <th className="px-4 py-3"><span className="sr-only">Abrir o pedido</span></th>
+                </tr>
+              </thead>
+              <tbody className={listTbodyClass}>
+                {shown.map((o, idx) => {
+                  const isNew = o.id > seenId
+                  const pics = o.items.flatMap((it) => it.attachments || []).length
+                  return (
+                    <tr
+                      key={o.id}
+                      data-idx={idx}
+                      aria-selected={idx === nav.active}
+                      onClick={() => setViewing(o)}
+                      className={`${listRowClass(idx === nav.active)} ${o.status === 'CANCELLED' ? 'opacity-60' : ''}`}
+                    >
+                      <td className="px-8 py-3 align-top">
+                        <p className="flex items-center gap-2 font-semibold text-gray-900 dark:text-white">
+                          {isNew && <PulseDot />}
+                          Pedido {orderNo(o.number)}
+                          {isNew && <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-red-500 text-white">Novo</span>}
+                        </p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">{o.customerName}{o.customerPhone ? ` · ${o.customerPhone}` : ''}</p>
+                      </td>
+                      <td className="px-3 py-3 align-top tabular-nums">{whenOf(o.createdAt)}</td>
+                      <td className="px-3 py-3 align-top">
+                        <p>{o.estimatedDeliveryDate || <span className="text-gray-400">—</span>}</p>
+                        {o.deliveryType && <p className="text-xs text-gray-500">{o.deliveryType === 'ENTREGA' ? 'Entrega' : 'Retirada'}</p>}
+                      </td>
+                      <td className="px-3 py-3 align-top text-gray-600 dark:text-gray-300 max-w-xs">
+                        <p className="line-clamp-2">{itemsText(o)}</p>
+                      </td>
+                      <td className="px-3 py-3 align-top text-center tabular-nums">{pics || <span className="text-gray-400">—</span>}</td>
+                      <td className="px-3 py-3 align-top text-right tabular-nums">
+                        <p className="font-semibold">{brl(o.total)}</p>
+                        {o.reservation > 0 && o.reservation < o.total && <p className="text-xs text-gray-500">sinal {brl(o.reservation)}</p>}
+                      </td>
+                      <td className="px-3 py-3 align-top text-center"><StatusBadge status={o.status} /></td>
+                      <td className="px-4 py-3 align-top text-right">
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setViewing(o) }} className={openBtn}><FiEye size={15} /> Abrir</button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
 
-          <div className="mt-4 relative">
-            <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-            <input
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar por número, cliente, telefone, produto ou tema"
-              className="w-full pl-11 pr-4 py-3 rounded-xl border-2 border-violet-600 bg-white dark:bg-gray-800 text-base focus:outline-none focus:ring-4 focus:ring-violet-600/20"
-              aria-label="Buscar pedido"
-            />
-          </div>
-
-          <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
-            {FILTERS.map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setFilter(id)}
-                className={`shrink-0 px-3.5 py-1.5 rounded-full text-sm font-medium ${filter === id ? 'bg-violet-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Lista */}
-        <div className="flex-1 min-h-0 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-3 md:px-8 md:py-5 space-y-2">
-          {!list ? (
-            <p className="p-10 text-center text-gray-500">Carregando pedidos…</p>
-          ) : shown.length === 0 ? (
-            <div className="p-10 text-center text-gray-500">
-              <LuCake size={40} className="mx-auto mb-3 text-gray-300" />
-              {list.length === 0 ? 'Nenhum pedido da confeitaria nos últimos 60 dias.' : 'Nenhum pedido encontrado.'}
+            {/* Tablet e celular: cartões */}
+            <div className={listCardsClass}>
+              {shown.map((o, idx) => {
+                const isNew = o.id > seenId
+                const pics = o.items.flatMap((it) => it.attachments || []).length
+                return (
+                  <div key={o.id} data-idx={idx} onClick={() => setViewing(o)} className={`cursor-pointer ${listCardClass(idx === nav.active)} ${o.status === 'CANCELLED' ? 'opacity-60' : ''}`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-2 font-semibold text-gray-900 dark:text-white">
+                          {isNew && <PulseDot />}
+                          Pedido {orderNo(o.number)}
+                        </p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{o.customerName}</p>
+                      </div>
+                      <div className="text-right shrink-0 space-y-1">
+                        <p className="font-bold tabular-nums">{brl(o.total)}</p>
+                        {isNew && <span className="block text-xs font-bold px-2 py-0.5 rounded-full bg-red-500 text-white text-center">Novo</span>}
+                        <StatusBadge status={o.status} />
+                      </div>
+                    </div>
+                    <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                      <ListInfo label="Feito em" value={whenOf(o.createdAt)} />
+                      <ListInfo label="Previsão" value={o.estimatedDeliveryDate || '—'} />
+                      <ListInfo label={o.deliveryType === 'ENTREGA' ? 'Entrega' : 'Retirada'} value={o.deliveryType === 'ENTREGA' ? (o.deliveryAddress || '—') : 'Na loja'} />
+                      <ListInfo label="Fotos" value={pics ? `${pics} ${pics === 1 ? 'foto' : 'fotos'}` : '—'} />
+                      <div className="col-span-2"><ListInfo label="Itens" value={itemsText(o)} /></div>
+                    </dl>
+                    <div className="mt-3 flex items-center justify-end">
+                      <button type="button" onClick={(e) => { e.stopPropagation(); setViewing(o) }} className={openBtn}><FiEye size={15} /> Abrir pedido</button>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
-          ) : shown.map((o) => (
-            <OrderCard key={o.id} order={o} isNew={o.id > seenId} expanded={open === o.id} onToggle={() => setOpen(open === o.id ? null : o.id)} onPrint={onPrint} />
-          ))}
-        </div>
-      </div>
-    </div>
+          </>
+        )}
+      </PdvListModal>
+
+      {viewing && (
+        <OrderDetail
+          order={viewing}
+          onPrint={onPrint}
+          onChanged={(fresh) => { setViewing(fresh); setList((l) => (l || []).map((x) => (x.id === fresh.id ? fresh : x))) }}
+          onClose={() => { setViewing(null); backToSearch() }}
+        />
+      )}
+    </>
   )
 }
 
-// Pedido da confeitaria: aberto mostra o resumo (itens, adicionais, fotos de inspiração com o tema, entrega e observações).
-// Valores só quando "Mostrar os valores" está ligado nas configurações do PDV (o servidor só os manda nesse caso).
-function OrderCard({ order: o, isNew, expanded, onToggle, onPrint }) {
-  const cancelled = o.status === 'CANCELLED'
+// Botão Abrir de cada pedido da lista (abre a janela com o pedido, Imprimir e Fechar)
+const openBtn = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-green-600 text-green-700 dark:text-green-400 font-semibold text-sm hover:bg-green-50 dark:hover:bg-green-900/30'
+
+const itemsText = (o) => o.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')
+
+function StatusBadge({ status }) {
+  const [label, tone] = ORDER_STATUS[status] || [status, 'bg-gray-100 text-gray-700']
+  return <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${tone}`}>{label}</span>
+}
+
+
+// Janela do pedido (mesma do "Editar produto"): resumo com os valores, fotos de inspiração com o tema,
+// troca da situação do pedido e os botões Imprimir e Fechar. A ficha impressa só leva os valores se
+// "Mostrar os valores" estiver ligado nas configurações do PDV.
+function OrderDetail({ order: o, onPrint, onClose, onChanged }) {
   const prices = o.total !== undefined && o.total !== null
   const pics = o.items.flatMap((it) => it.attachments || [])
   const [photo, setPhoto] = useState(null) // índice da foto aberta em tela cheia
-  const [statusLabel, statusTone] = ORDER_STATUS[o.status] || [o.status, 'bg-gray-100 text-gray-700']
+  const [changing, setChanging] = useState(null) // { status, notify } esperando confirmação
   return (
-    <div className={`rounded-xl bg-white dark:bg-gray-800 shadow-sm border-l-4 ${cancelled ? 'border-l-gray-300 opacity-70' : 'border-l-violet-500'} ${isNew ? 'ring-2 ring-red-400/60' : ''}`}>
-      <button onClick={onToggle} className="w-full flex items-center gap-3 p-4 text-left">
-        {isNew ? <PulseDot className="shrink-0" /> : <LuCake className="shrink-0 text-violet-600 dark:text-violet-300" size={18} />}
-        <span className="shrink-0 w-24 text-sm text-gray-500 tabular-nums">{whenOf(o.createdAt)}</span>
-        <span className="flex-1 min-w-0">
-          <span className="block text-sm truncate">
-            <b className="text-violet-800 dark:text-violet-200">Pedido {orderNo(o.number)}</b>
-            <span className="text-gray-700 dark:text-gray-200"> · {o.customerName}</span>
-          </span>
-          {o.estimatedDeliveryDate && <span className="block text-xs text-gray-500 dark:text-gray-400 truncate">Previsão: {o.estimatedDeliveryDate}</span>}
-        </span>
-        {pics.length > 0 && <span className="hidden sm:inline shrink-0 text-xs text-violet-700 dark:text-violet-300">{pics.length} {pics.length === 1 ? 'foto' : 'fotos'}</span>}
-        {isNew && <span className="shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-red-500 text-white">Novo</span>}
-        <span className={`shrink-0 text-xs font-semibold px-2 py-0.5 rounded-full ${statusTone}`}>{statusLabel}</span>
-        {expanded ? <FiChevronUp className="text-gray-400" /> : <FiChevronDown className="text-gray-400" />}
-      </button>
+    <>
+      <PdvModal
+        title={`Pedido ${orderNo(o.number)}`}
+        size="md:max-w-2xl"
+        onClose={() => { if (photo === null && !changing) onClose() }}
+        footer={
+          <div className="flex justify-end gap-3">
+            <button type="button" onClick={onClose} className="px-5 py-3 rounded-xl border border-gray-300 dark:border-gray-600 font-medium">Fechar</button>
+            {onPrint && (
+              <button type="button" onClick={() => onPrint(o)} className="flex items-center gap-2 px-6 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold">
+                <FiPrinter size={18} /> Imprimir
+              </button>
+            )}
+          </div>
+        }
+      >
+        <div className="space-y-4 text-sm">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-lg font-semibold text-gray-900 dark:text-white">{o.customerName}</p>
+              <p className="text-gray-500 dark:text-gray-400">Feito em {new Date(o.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
+            </div>
+            <StatusBadge status={o.status} />
+          </div>
 
-      {photo !== null && <PhotoViewer photos={pics} index={photo} onIndex={setPhoto} onClose={() => setPhoto(null)} />}
-      {expanded && (
-        <div className="px-4 pb-4 space-y-3 text-sm">
-          <div className="flex flex-wrap gap-x-4 gap-y-1 pt-3 border-t border-gray-100 dark:border-gray-700 text-gray-600 dark:text-gray-300">
-            {o.customerPhone && <span className="inline-flex items-center gap-1"><FiPhone size={12} /> {o.customerPhone}</span>}
+          <StatusControl status={o.status} onPick={(status) => setChanging({ status })} />
+
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-gray-600 dark:text-gray-300">
+            {o.customerPhone && <span className="inline-flex items-center gap-1"><FiPhone size={13} /> {o.customerPhone}</span>}
             {o.deliveryType && (
               <span className="inline-flex items-center gap-1">
-                <FiTruck size={12} /> {o.deliveryType === 'ENTREGA' ? 'Entrega' : 'Retirada'}
+                <FiTruck size={13} /> {o.deliveryType === 'ENTREGA' ? 'Entrega' : 'Retirada na loja'}
                 {o.deliveryType === 'ENTREGA' && o.deliveryAddress && ` · ${o.deliveryAddress}`}
               </span>
             )}
-            {o.estimatedDeliveryDate && <span className="inline-flex items-center gap-1"><FiCalendar size={12} /> Previsão: <b>{o.estimatedDeliveryDate}</b></span>}
+            {o.estimatedDeliveryDate && <span className="inline-flex items-center gap-1"><FiCalendar size={13} /> Previsão: <b>{o.estimatedDeliveryDate}</b></span>}
           </div>
 
-          <ul className="space-y-3">
+          <ul className="divide-y divide-gray-200 dark:divide-gray-700 border-y border-gray-200 dark:border-gray-700">
             {o.items.map((it) => (
-              <li key={it.id} className="rounded-lg bg-violet-50 dark:bg-violet-950/40 p-3">
-                <p className="flex justify-between gap-3 font-semibold">
+              <li key={it.id} className="py-3">
+                <p className="flex justify-between gap-3 font-semibold text-gray-900 dark:text-white">
                   <span>{it.quantity}× {it.name}</span>
                   {prices && it.total !== undefined && <span className="tabular-nums">{brl(it.total)}</span>}
                 </p>
                 {it.additionals?.length > 0 && (
-                  <ul className="mt-1 pl-3 border-l-2 border-violet-200 dark:border-violet-800 text-gray-600 dark:text-gray-300">
+                  <ul className="mt-1 pl-3 border-l-2 border-green-200 dark:border-green-800 text-gray-600 dark:text-gray-300">
                     {it.additionals.map((a) => <li key={a.id}>+ {a.description}{a.quantity > 1 ? ` (${a.quantity}×)` : ''}</li>)}
                   </ul>
                 )}
                 {it.attachments?.length > 0 && (
                   <div className="mt-2">
-                    <p className="text-xs font-semibold text-violet-700 dark:text-violet-300 mb-1.5">Fotos de inspiração e temas</p>
+                    <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5">Fotos de inspiração e temas</p>
                     <div className="flex flex-wrap gap-3">
                       {it.attachments.map((a) => (
                         <button type="button" key={a.id} onClick={() => setPhoto(pics.findIndex((p) => p.id === a.id))} className="w-24 group text-left" title="Ver a foto">
                           <img src={a.imageUrl} alt={a.description || 'Foto de inspiração'} loading="lazy"
-                            className="w-24 h-24 rounded-lg object-cover border-2 border-violet-200 dark:border-violet-700 group-hover:opacity-80" />
+                            className="w-24 h-24 rounded-lg object-cover border border-gray-200 dark:border-gray-700 group-hover:opacity-80" />
                           {a.description && <span className="mt-1 block text-xs leading-snug text-gray-600 dark:text-gray-300 line-clamp-3">{a.description}</span>}
                         </button>
                       ))}
@@ -283,13 +394,6 @@ function OrderCard({ order: o, isNew, expanded, onToggle, onPrint }) {
             ))}
           </ul>
 
-          {o.notes && (
-            <div>
-              <p className="flex items-center gap-1 text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1"><FiMessageSquare size={12} /> Observações do cliente</p>
-              <p className="whitespace-pre-line rounded-lg bg-gray-50 dark:bg-gray-900 px-3 py-2 text-gray-700 dark:text-gray-200">{o.notes}</p>
-            </div>
-          )}
-
           {prices && (
             <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-gray-600 dark:text-gray-300">
               {o.deliveryFee > 0 && <span>Taxa de entrega {brl(o.deliveryFee)}</span>}
@@ -298,13 +402,106 @@ function OrderCard({ order: o, isNew, expanded, onToggle, onPrint }) {
             </div>
           )}
 
-          {onPrint && (
-            <div className="flex items-center justify-end gap-3">
-              <button onClick={() => onPrint(o)} className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-semibold shadow-sm"><FiPrinter size={16} /> Imprimir</button>
+          {o.notes && (
+            <div>
+              <p className="flex items-center gap-1 text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1"><FiMessageSquare size={12} /> Observações do cliente</p>
+              <p className="whitespace-pre-line rounded-lg bg-gray-100 dark:bg-gray-900 px-3 py-2 text-gray-700 dark:text-gray-200">{o.notes}</p>
             </div>
           )}
         </div>
+      </PdvModal>
+      {photo !== null && <PhotoViewer photos={pics} index={photo} onIndex={setPhoto} onClose={() => setPhoto(null)} />}
+      {changing && <StatusConfirm order={o} change={changing} onCancel={() => setChanging(null)} onDone={(fresh) => { setChanging(null); onChanged?.(fresh) }} />}
+    </>
+  )
+}
+
+// Situação do pedido: as mesmas do painel de Pedidos. A atual fica marcada; pedido cancelado não muda mais.
+const STATUS_STEPS = ['CONFIRMED', 'PREPARING', 'READY', 'DELIVERED']
+function StatusControl({ status, onPick }) {
+  const cancelled = status === 'CANCELLED'
+  return (
+    <div className="rounded-xl border border-gray-200 dark:border-gray-700 p-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2">Situação do pedido</p>
+      {cancelled ? (
+        <p className="text-sm text-red-600 dark:text-red-400">Pedido cancelado. A situação não muda mais.</p>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {STATUS_STEPS.map((s) => {
+            const current = status === s
+            return (
+              <button key={s} type="button" disabled={current} onClick={() => onPick(s)}
+                className={`px-4 py-2.5 md:py-2 rounded-lg text-sm font-semibold border-2 ${current ? 'border-green-600 bg-green-600 text-white cursor-default' : 'border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:border-green-600 hover:text-green-700 dark:hover:text-green-400'}`}>
+                {ORDER_STATUS[s][0]}
+              </button>
+            )
+          })}
+          <button type="button" onClick={() => onPick('CANCELLED')}
+            className="ml-auto px-4 py-2.5 md:py-2 rounded-lg text-sm font-semibold border-2 border-red-300 text-red-600 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/30">
+            Cancelar pedido
+          </button>
+        </div>
       )}
     </div>
+  )
+}
+
+// Confirmação da troca de situação, com o aviso ao cliente pelo WhatsApp (igual ao painel de Pedidos)
+function StatusConfirm({ order: o, change, onCancel, onDone }) {
+  const [notify, setNotify] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const cancel = change.status === 'CANCELLED'
+  const label = ORDER_STATUS[change.status][0]
+
+  async function confirm() {
+    if (!navigator.onLine) return toast.error('Sem internet: a troca de situação precisa de conexão')
+    setBusy(true)
+    try {
+      const { data } = await api.put(`/pdv/orders/${o.id}/status`, { status: change.status, notify })
+      toast.success(cancel ? 'Pedido cancelado' : `Pedido ${orderNo(o.number)}: ${label}`)
+      onDone(data)
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Não foi possível mudar a situação')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <PdvModal
+      title={cancel ? 'Cancelar pedido' : 'Mudar a situação'}
+      onClose={onCancel}
+      footer={
+        <div className="flex justify-end gap-3">
+          <button type="button" onClick={onCancel} className="px-5 py-3 rounded-xl border border-gray-300 dark:border-gray-600 font-medium">Voltar</button>
+          <button type="button" disabled={busy} onClick={confirm}
+            className={`px-6 py-3 rounded-xl text-white font-semibold disabled:opacity-50 ${cancel ? 'bg-red-600 hover:bg-red-700' : 'bg-green-600 hover:bg-green-700'}`}>
+            {busy ? 'Salvando…' : cancel ? 'Cancelar pedido' : 'Confirmar'}
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <p className="text-gray-700 dark:text-gray-200">
+          {cancel
+            ? <>Cancelar o pedido <b>{orderNo(o.number)}</b> de <b>{o.customerName}</b>? Depois de cancelado, ele não muda mais de situação.</>
+            : <>Mudar o pedido <b>{orderNo(o.number)}</b> de <b>{o.customerName}</b> para <b>{label}</b>?</>}
+        </p>
+        {change.status === 'CONFIRMED' && (
+          <p className="text-sm text-gray-500 dark:text-gray-400">O cliente recebe pelo WhatsApp o aviso de pedido confirmado.</p>
+        )}
+        {(change.status === 'READY' || cancel) && (
+          <label className="flex items-center justify-between gap-4 rounded-lg bg-gray-50 dark:bg-gray-900 p-3 cursor-pointer">
+            <span>
+              <span className="block font-medium text-gray-900 dark:text-white">Avisar o cliente pelo WhatsApp</span>
+              <span className="block text-sm text-gray-500 dark:text-gray-400">{cancel ? 'Mensagem de pedido cancelado, com o contato da loja.' : 'Mensagem de pedido pronto para retirar ou sair para entrega.'}</span>
+            </span>
+            <button type="button" role="switch" aria-checked={notify} onClick={() => setNotify((v) => !v)}
+              className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${notify ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-600'}`}>
+              <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${notify ? 'translate-x-5' : ''}`} />
+            </button>
+          </label>
+        )}
+      </div>
+    </PdvModal>
   )
 }

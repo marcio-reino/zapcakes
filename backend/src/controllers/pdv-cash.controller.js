@@ -4,6 +4,7 @@ import { buildSale, summarizeSession, parseCounted } from '../services/pdv-sale.
 import { parsePdvOrder, orderDataFromSale } from '../services/pdv-order.service.js'
 import { pdvLog, brl, paymentsText } from '../services/pdv-log.service.js'
 import { orderSummary, orderSummaryInclude, ensurePublicIds } from '../services/order-summary.service.js'
+import { OrderController } from './order.controller.js'
 
 const round2 = (v) => Math.round(Number(v) * 100) / 100
 const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode })
@@ -11,6 +12,10 @@ const fail = (reply, err) => {
   if (err.statusCode) return reply.status(err.statusCode).send({ error: err.message })
   throw err
 }
+
+// Situações que o PDV pode dar a um pedido da confeitaria (as mesmas do painel de Pedidos)
+const PDV_ORDER_STATUS = { PENDING: 'Pendente', RESERVATION: 'Reserva', CONFIRMED: 'Confirmado', PREPARING: 'Preparando', READY: 'Pronto', DELIVERED: 'Entregue', CANCELLED: 'Cancelado' }
+const PDV_STATUS_CHOICES = ['CONFIRMED', 'PREPARING', 'READY', 'DELIVERED', 'CANCELLED']
 
 const saleInclude = { items: true, payments: true, order: { select: { id: true, orderNumber: true, customerName: true, status: true } } }
 
@@ -176,18 +181,44 @@ export class PdvCashController {
   async orders(request) {
     const userId = request.user.id
     const since = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000)
-    const [orders, settings] = await Promise.all([
-      prisma.order.findMany({
-        where: { userId, sale: { is: null }, createdAt: { gte: since } },
-        include: orderSummaryInclude,
-        orderBy: { createdAt: 'desc' },
-        take: 300,
-      }),
-      prisma.pdvSettings.findUnique({ where: { userId }, select: { orderShowPrices: true } }),
-    ])
-    // Código público (UUID) para o QR Code da ficha; valores só com "Mostrar os valores" ligado nas configurações do PDV
+    const orders = await prisma.order.findMany({
+      where: { userId, sale: { is: null }, createdAt: { gte: since } },
+      include: orderSummaryInclude,
+      orderBy: { createdAt: 'desc' },
+      take: 300,
+    })
+    // Código público (UUID) para o QR Code da ficha. No PDV os valores vêm sempre; "Mostrar os valores"
+    // (configurações do PDV) vale só para a ficha impressa e a página aberta pelo QR Code.
     await ensurePublicIds(orders)
-    return orders.map((o) => orderSummary(o, { prices: !!settings?.orderShowPrices }))
+    return orders.map((o) => orderSummary(o, { prices: true }))
+  }
+
+  // Muda a situação do pedido da confeitaria pelo PDV, com as mesmas regras do painel de Pedidos
+  // (aviso ao cliente pelo WhatsApp ao confirmar, ao ficar pronto se pedido, e ao cancelar se pedido) e registro no Log do PDV.
+  async orderStatus(request, reply) {
+    const userId = request.user.id
+    const status = String(request.body?.status || '')
+    const notify = request.body?.notify === true
+    if (!PDV_STATUS_CHOICES.includes(status)) return reply.status(400).send({ error: 'Situação inválida' })
+    const order = await prisma.order.findFirst({ where: { id: Number(request.params.id), userId, sale: { is: null } } })
+    if (!order) return reply.status(404).send({ error: 'Pedido não encontrado' })
+    if (order.status === 'CANCELLED') return reply.status(400).send({ error: 'Pedido cancelado não muda mais de situação' })
+    if (order.status === status) return reply.status(400).send({ error: `O pedido já está ${PDV_ORDER_STATUS[status].toLowerCase()}` })
+
+    const orders = new OrderController()
+    request.body = status === 'CANCELLED' ? { notify } : { status, notifyCustomer: notify }
+    if (status === 'CANCELLED') await orders.cancelOrder(request, reply)
+    else await orders.updateStatus(request, reply)
+    if (reply.sent) return reply
+
+    const avisou = status === 'CONFIRMED' || notify ? ' · cliente avisado pelo WhatsApp' : ''
+    await pdvLog(request, {
+      category: 'VENDA',
+      action: 'PEDIDO_SITUACAO',
+      description: `Pedido #${String(order.orderNumber).padStart(5, '0')} de ${order.customerName}: ${PDV_ORDER_STATUS[order.status] || order.status} → ${PDV_ORDER_STATUS[status]}${avisou}`,
+    })
+    const fresh = await prisma.order.findUnique({ where: { id: order.id }, include: orderSummaryInclude })
+    return orderSummary(fresh, { prices: true })
   }
 
   // Último pedido da confeitaria (para a bolinha vermelha de pedido novo no PDV): consulta leve, chamada de tempos em tempos

@@ -566,7 +566,7 @@ function PrinterSection() {
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <p className="font-medium text-gray-900 dark:text-white">Mostrar os valores</p>
-                    <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Desligado, o pedido sai e aparece sem preços, só com o que foi pedido.</p>
+                    <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">Vale para a ficha impressa e a página aberta pelo QR Code. Desligado, saem sem preços, só com o que foi pedido. No PDV os valores aparecem sempre.</p>
                   </div>
                   <Switch checked={!!form.orderShowPrices} onChange={(v) => setForm({ ...form, orderShowPrices: v })} label="Mostrar os valores nos pedidos da confeitaria" />
                 </div>

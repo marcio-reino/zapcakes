@@ -90,5 +90,6 @@ export async function pdvRoutes(app) {
   // Pedidos da confeitaria (site, WhatsApp, painel)
   app.get('/orders', cash.orders)
   app.get('/orders/latest', cash.latestOrder)
+  app.put('/orders/:id/status', cash.orderStatus)
   app.post('/sales/:id/cancel', cash.cancelSale)
 }
