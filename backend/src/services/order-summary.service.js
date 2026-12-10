@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import prisma from '../config/database.js'
 
 // Resumo do pedido da confeitaria, usado no PDV e na página pública do pedido (link do QR Code da ficha impressa).
-// Com prices: false, nenhum valor sai.
+// Com prices: false, nenhum valor sai. Com phone: false, o telefone do cliente não sai (página pública do QR Code).
 
 export const orderSummaryInclude = {
   items: {
@@ -16,7 +16,7 @@ export const orderSummaryInclude = {
 
 const num = (v) => (v === null || v === undefined ? null : Number(v))
 
-export function orderSummary(o, { prices = false } = {}) {
+export function orderSummary(o, { prices = false, phone = true } = {}) {
   const out = {
     id: o.id,
     publicId: o.publicId,
@@ -24,7 +24,7 @@ export function orderSummary(o, { prices = false } = {}) {
     status: o.status,
     createdAt: o.createdAt,
     customerName: o.customerName,
-    customerPhone: o.customerPhone,
+    ...(phone ? { customerPhone: o.customerPhone } : {}),
     deliveryType: o.deliveryType,
     deliveryAddress: o.deliveryAddress,
     estimatedDeliveryDate: o.estimatedDeliveryDate,

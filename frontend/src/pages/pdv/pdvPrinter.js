@@ -160,7 +160,6 @@ export function orderLines(order, settings, width = 48) {
   const when = new Date(order.createdAt || Date.now())
   push(pair('Feito em', `${when.toLocaleDateString('pt-BR')} ${when.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`, w))
   for (const t of wrap(`Cliente: ${order.customerName || '-'}`, w)) push(t, { bold: true })
-  if (order.customerPhone) push(`Telefone: ${order.customerPhone}`)
   if (order.deliveryType) push(order.deliveryType === 'ENTREGA' ? 'Entrega' : 'Retirada na loja', { bold: true })
   if (order.deliveryType === 'ENTREGA' && order.deliveryAddress) for (const t of wrap(order.deliveryAddress, w)) push(t)
   if (order.estimatedDeliveryDate) for (const t of wrap(`Previsão: ${order.estimatedDeliveryDate}`, w)) push(t, { bold: true })

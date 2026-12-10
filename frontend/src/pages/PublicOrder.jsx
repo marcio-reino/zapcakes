@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import axios from 'axios'
-import { FiTruck, FiCalendar, FiPhone, FiMessageSquare, FiUser } from 'react-icons/fi'
+import { FiTruck, FiCalendar, FiMessageSquare, FiUser } from 'react-icons/fi'
 import { LuCake } from 'react-icons/lu'
 import logo from '../assets/logo.svg'
 import PhotoViewer from '../components/PhotoViewer.jsx'
@@ -82,7 +82,6 @@ export default function PublicOrder() {
             <span className="text-sm text-gray-500">Feito em {created.toLocaleDateString('pt-BR')} às {created.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
           </div>
           <p className="flex items-center gap-2 pt-2 text-lg font-semibold"><FiUser className="text-violet-600" /> {o.customerName}</p>
-          {o.customerPhone && <p className="flex items-center gap-2 text-gray-700"><FiPhone className="text-violet-600" /> {o.customerPhone}</p>}
           {o.deliveryType && (
             <p className="flex items-start gap-2 text-gray-700">
               <FiTruck className="mt-1 shrink-0 text-violet-600" />

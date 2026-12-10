@@ -5,8 +5,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // Rotas públicas, sem login
 export async function publicRoutes(app) {
-  // Pedido pelo código público (UUID do QR Code da ficha impressa no PDV). Os valores só saem se a confeitaria
-  // ligou "Mostrar os valores" nas configurações do PDV.
+  // Pedido pelo código público (UUID do QR Code da ficha impressa no PDV). Do cliente sai só o nome (sem telefone).
+  // Os valores só saem se a confeitaria ligou "Mostrar os valores" nas configurações do PDV.
   app.get('/orders/:publicId', async (request, reply) => {
     const { publicId } = request.params
     if (!UUID.test(publicId || '')) return reply.status(404).send({ error: 'Pedido não encontrado' })
@@ -20,7 +20,7 @@ export async function publicRoutes(app) {
     reply.header('X-Robots-Tag', 'noindex')
     return {
       company: { name: user?.account?.companyName || user?.name || '', logoUrl: user?.account?.logoUrl || null },
-      order: orderSummary(order, { prices: !!settings?.orderShowPrices }),
+      order: orderSummary(order, { prices: !!settings?.orderShowPrices, phone: false }),
     }
   })
 }
