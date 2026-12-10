@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import toast from 'react-hot-toast'
-import { FiEye, FiPrinter, FiTruck, FiCalendar, FiPhone, FiMessageSquare, FiCloudOff, FiRefreshCw } from 'react-icons/fi'
+import { FiPrinter, FiTruck, FiCalendar, FiPhone, FiMessageSquare, FiCloudOff, FiRefreshCw } from 'react-icons/fi'
 import { LuCake } from 'react-icons/lu'
 import api from '../../services/api.js'
 import PhotoViewer from '../../components/PhotoViewer.jsx'
@@ -247,7 +247,7 @@ export function ConfectioneryOrdersModal({ onClose, onPrint, seenId = 0, onSeen 
                       </td>
                       <td className="px-3 py-3 align-top text-center"><StatusBadge status={o.status} /></td>
                       <td className="px-4 py-3 align-top text-right">
-                        <button type="button" onClick={(e) => { e.stopPropagation(); setViewing(o) }} className={openBtn}><FiEye size={15} /> Abrir</button>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setViewing(o) }} className={openBtn}>Abrir o pedido</button>
                       </td>
                     </tr>
                   )
@@ -284,7 +284,7 @@ export function ConfectioneryOrdersModal({ onClose, onPrint, seenId = 0, onSeen 
                       <div className="col-span-2"><ListInfo label="Itens" value={itemsText(o)} /></div>
                     </dl>
                     <div className="mt-3 flex items-center justify-end">
-                      <button type="button" onClick={(e) => { e.stopPropagation(); setViewing(o) }} className={openBtn}><FiEye size={15} /> Abrir pedido</button>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); setViewing(o) }} className={openBtn}>Abrir o pedido</button>
                     </div>
                   </div>
                 )
@@ -307,7 +307,7 @@ export function ConfectioneryOrdersModal({ onClose, onPrint, seenId = 0, onSeen 
 }
 
 // Botão Abrir de cada pedido da lista (abre a janela com o pedido, Imprimir e Fechar)
-const openBtn = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-green-600 text-green-700 dark:text-green-400 font-semibold text-sm hover:bg-green-50 dark:hover:bg-green-900/30'
+const openBtn = 'inline-flex items-center px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold text-sm whitespace-nowrap'
 
 const itemsText = (o) => o.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')
 
