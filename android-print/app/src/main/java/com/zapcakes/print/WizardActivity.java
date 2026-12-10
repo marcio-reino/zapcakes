@@ -6,6 +6,9 @@ import android.content.BroadcastReceiver;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.net.wifi.ScanResult;
+import android.location.LocationManager;
+import android.net.MacAddress;
+import android.provider.Settings;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
@@ -34,6 +37,7 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -61,6 +65,10 @@ public class WizardActivity extends Activity {
     private String moduleUser = PrinterModule.DEFAULT_USER;
     private String modulePass = PrinterModule.DEFAULT_PASS;
     private ConnectivityManager.NetworkCallback printerCallback;
+    private String chosenSsid = "";   // rede da impressora escolhida na lista do app
+    private String chosenBssid = "";
+    private boolean chosenSecured;
+    private int verifyRun;              // cada espera nova invalida a anterior
 
     private EditText ssidField;
 
@@ -164,28 +172,48 @@ public class WizardActivity extends Activity {
 
     private BroadcastReceiver scanReceiver;
 
-    /** Lista os Wi-Fi ao redor (o Android exige a permissão de localização e a Localização ligada). */
-    private void scanWifi(Button button, TextView status, LinearLayout list) {
+    interface ScanDone {
+        void done(List<ScanResult> results);
+    }
+
+    /**
+     * Busca os Wi-Fi ao redor e entrega a lista. O Android exige a permissão de localização e a Localização ligada;
+     * sem elas, avisa no status (com botão para abrir a Localização) e devolve false.
+     */
+    private boolean scanNearby(Button button, TextView status, LinearLayout list, String waiting, ScanDone done) {
         status.setVisibility(View.VISIBLE);
+        list.removeAllViews();
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             status.setTextColor(Ui.AMBER);
-            status.setText("Permita o acesso à localização para ver as redes Wi-Fi (o Android exige isso).");
+            status.setText("Permita o acesso à localização para ver as redes Wi-Fi (o Android exige isso) e toque em procurar de novo.");
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, REQ_LOCATION);
-            return;
+            return false;
+        }
+        if (!locationOn()) {
+            status.setTextColor(Ui.AMBER);
+            status.setText("A Localização do aparelho está desligada. Sem ela o Android não mostra as redes Wi-Fi. Ligue e toque em procurar de novo.");
+            Button open = Ui.secondary(this, "Abrir a Localização");
+            open.setOnClickListener(v -> {
+                try { startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); } catch (Exception ignored) { /* sem a tela */ }
+            });
+            list.addView(open, Ui.spaced(this, 6));
+            return false;
         }
         WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-        if (wm == null) return;
+        if (wm == null) return false;
         button.setEnabled(false);
         status.setTextColor(Ui.MUTED);
-        status.setText("Procurando redes Wi-Fi…");
-        list.removeAllViews();
+        status.setText(waiting);
+        unregisterScanReceiver();
         final boolean[] shown = {false};
         Runnable show = () -> {
             if (shown[0] || destroyed) return;
             shown[0] = true;
             unregisterScanReceiver();
             button.setEnabled(true);
-            showNetworks(wm, status, list);
+            List<ScanResult> results;
+            try { results = wm.getScanResults(); } catch (SecurityException e) { results = new ArrayList<>(); }
+            done.done(results == null ? new ArrayList<>() : results);
         };
         scanReceiver = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) { main.post(show); }
@@ -195,6 +223,46 @@ public class WizardActivity extends Activity {
         try { started = wm.startScan(); } catch (Exception e) { started = false; }
         // O Android limita buscas seguidas: sem busca nova, mostra o que já conhece
         main.postDelayed(show, started ? 6000 : 300);
+        return true;
+    }
+
+    private boolean locationOn() {
+        LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) return true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) return lm.isLocationEnabled();
+        return lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+    }
+
+    /** Nome de rede que parece ser de impressora (a "Printer" de fábrica ou nomes comuns de térmicas). */
+    private boolean looksLikePrinter(String ssid) {
+        if (ssid == null) return false;
+        String n = ssid.toLowerCase(Locale.ROOT);
+        if (n.startsWith(apPrefix.toLowerCase(Locale.ROOT))) return true;
+        return n.contains("print") || n.contains("xp-") || n.startsWith("pos") || n.contains("hprt") || n.startsWith("hf-") || n.contains("thermal");
+    }
+
+    private static boolean isOpen(ScanResult r) {
+        String c = r.capabilities == null ? "" : r.capabilities;
+        return !(c.contains("WPA") || c.contains("WEP") || c.contains("SAE") || c.contains("PSK") || c.contains("EAP"));
+    }
+
+    /** A rede da impressora ainda está no ar (pelo que o Android já viu). */
+    private boolean printerApOnAir() {
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm == null) return false;
+            for (ScanResult r : wm.getScanResults()) {
+                if (r.SSID != null && (r.SSID.equals(chosenSsid) || r.SSID.toLowerCase(Locale.ROOT).startsWith(apPrefix.toLowerCase(Locale.ROOT)))) return true;
+            }
+        } catch (Exception ignored) {
+            // sem permissão: não dá para saber
+        }
+        return false;
+    }
+
+    /** Lista os Wi-Fi ao redor para escolher a rede da loja. */
+    private void scanWifi(Button button, TextView status, LinearLayout list) {
+        scanNearby(button, status, list, "Procurando redes Wi-Fi…", results -> showNetworks(results, status, list));
     }
 
     private void unregisterScanReceiver() {
@@ -203,15 +271,13 @@ public class WizardActivity extends Activity {
         scanReceiver = null;
     }
 
-    private void showNetworks(WifiManager wm, TextView status, LinearLayout list) {
-        List<ScanResult> results;
-        try { results = wm.getScanResults(); } catch (SecurityException e) { results = new ArrayList<>(); }
+    private void showNetworks(List<ScanResult> results, TextView status, LinearLayout list) {
         // Uma linha por nome (a de sinal mais forte), sem as redes da própria impressora
         Map<String, ScanResult> best = new LinkedHashMap<>();
         Map<String, Boolean> has24 = new LinkedHashMap<>();
         for (ScanResult r : results) {
             String name = r.SSID;
-            if (name == null || name.trim().isEmpty() || name.startsWith(apPrefix)) continue;
+            if (name == null || name.trim().isEmpty() || looksLikePrinter(name)) continue;
             boolean is24 = r.frequency < 3000;
             has24.put(name, Boolean.TRUE.equals(has24.get(name)) || is24);
             ScanResult cur = best.get(name);
@@ -262,14 +328,21 @@ public class WizardActivity extends Activity {
     private void stepPrinter() {
         content.removeAllViews();
         content.addView(Ui.stepper(this, 2, 4, STEPS));
+        chosenSsid = "";
+        chosenBssid = "";
 
         LinearLayout card = Ui.card(this);
         card.addView(Ui.text(this, "Ligue a impressora nova", 20, true, Ui.INK));
-        card.addView(Ui.text(this, "Com papel e ligada na tomada, ela cria uma rede Wi-Fi própria chamada \"" + apPrefix + "\". "
-                + "Toque em Conectar e escolha essa rede na janela do Android. Este aparelho continua com a internet da loja.", 15, false, Ui.MUTED), Ui.spaced(this, 4));
+        card.addView(Ui.text(this, "Com papel e ligada na tomada, ela cria uma rede Wi-Fi própria (normalmente \"" + apPrefix + "\"). "
+                + "Toque nela na lista abaixo. Este aparelho continua com a internet da loja.", 15, false, Ui.MUTED), Ui.spaced(this, 4));
 
         TextView status = Ui.text(this, "", 14, false, Ui.MUTED);
         card.addView(status, Ui.spaced(this, 10));
+        LinearLayout printerList = new LinearLayout(this);
+        printerList.setOrientation(LinearLayout.VERTICAL);
+        card.addView(printerList);
+        Button rescan = Ui.secondary(this, "Procurar de novo");
+        card.addView(rescan, Ui.spaced(this, 10));
 
         // Avançado: nome e senha da rede da impressora (alguns modelos têm senha)
         TextView advToggle = Ui.text(this, "Avançado ▸", 14, true, Ui.GREEN_DARK);
@@ -296,35 +369,97 @@ public class WizardActivity extends Activity {
 
         LinearLayout row = Ui.row(this);
         Button back = Ui.secondary(this, "Voltar");
-        back.setOnClickListener(v -> { releasePrinterNetwork(); stepStore(); });
-        Button connect = Ui.primary(this, Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? "Conectar" : "Já conectei");
+        back.setOnClickListener(v -> { releasePrinterNetwork(); unregisterScanReceiver(); stepStore(); });
         row.addView(back, Ui.weight(this, 0));
-        row.addView(connect, Ui.weight(this, 10));
+        boolean legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q;
+        if (legacy) {
+            // Android 9 ou anterior: o próprio usuário conecta na rede da impressora nas configurações de Wi-Fi
+            Button done = Ui.primary(this, "Já conectei");
+            done.setOnClickListener(v -> stepConfigure(null));
+            row.addView(done, Ui.weight(this, 10));
+        }
         content.addView(row, Ui.spaced(this, 16));
 
-        connect.setOnClickListener(v -> {
+        Runnable readAdvanced = () -> {
             apPrefix = apField.getText().toString().trim().isEmpty() ? PrinterModule.DEFAULT_AP_PREFIX : apField.getText().toString().trim();
             apPass = apPassField.getText().toString();
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                // Android 9 ou anterior: o próprio usuário conecta na rede "Printer" nas configurações de Wi-Fi
-                stepConfigure(null);
-                return;
-            }
-            connect.setEnabled(false);
-            status.setTextColor(Ui.MUTED);
-            status.setText("Procurando a rede \"" + apPrefix + "\"… escolha a impressora na janela do Android.");
-            requestPrinterNetwork(new NetCallback() {
-                @Override public void available(Network network) { stepConfigure(network); }
-                @Override public void unavailable() {
-                    connect.setEnabled(true);
-                    status.setTextColor(Ui.RED);
-                    status.setText("Não conectou na impressora. Confira se ela está ligada, perto do aparelho, e tente de novo. "
-                            + "Se a rede dela tiver outro nome, ajuste em Avançado.");
+        };
+        Runnable scan = () -> {
+            readAdvanced.run();
+            scanNearby(rescan, status, printerList, "Procurando a rede da impressora…",
+                    results -> showPrinterNetworks(results, status, printerList, rescan, legacy, adv, advToggle, readAdvanced));
+        };
+        rescan.setOnClickListener(v -> scan.run());
+        scan.run();
+    }
+
+    /** Mostra, na própria tela do app, as redes que parecem ser de impressora (e as outras abertas, por garantia). */
+    private void showPrinterNetworks(List<ScanResult> results, TextView status, LinearLayout list, Button rescan, boolean legacy,
+                                     LinearLayout adv, TextView advToggle, Runnable readAdvanced) {
+        Map<String, ScanResult> printers = new LinkedHashMap<>();
+        Map<String, ScanResult> others = new LinkedHashMap<>();
+        for (ScanResult r : results) {
+            if (r.SSID == null || r.SSID.trim().isEmpty() || r.SSID.equals(ssid)) continue;
+            Map<String, ScanResult> target = looksLikePrinter(r.SSID) ? printers : isOpen(r) && r.frequency < 3000 ? others : null;
+            if (target == null) continue;
+            ScanResult cur = target.get(r.SSID);
+            if (cur == null || r.level > cur.level) target.put(r.SSID, r);
+        }
+        list.removeAllViews();
+        if (printers.isEmpty() && others.isEmpty()) {
+            status.setTextColor(Ui.AMBER);
+            status.setText("A rede da impressora não apareceu. Confira:\n"
+                    + "• A impressora está ligada, com papel e perto do aparelho?\n"
+                    + "• Se ela já foi configurada antes, ela não cria a rede própria. Se ela já estiver no Wi-Fi da loja, "
+                    + "use Procurar na tela inicial do app. Se não, volte ela para o modo de fábrica (veja o manual dela) e procure de novo.");
+            return;
+        }
+        status.setTextColor(Ui.MUTED);
+        status.setText(printers.isEmpty() ? "Nenhuma rede com nome de impressora. Se a dela tiver outro nome, toque nela:" : "Toque na rede da impressora:");
+        List<ScanResult> sorted = new ArrayList<>(printers.values());
+        sorted.sort((a, b) -> Integer.compare(b.level, a.level));
+        List<ScanResult> rest = new ArrayList<>(others.values());
+        rest.sort((a, b) -> Integer.compare(b.level, a.level));
+        sorted.addAll(rest);
+        for (ScanResult r : sorted) {
+            boolean printer = printers.containsKey(r.SSID);
+            boolean open = isOpen(r);
+            String signal = r.level >= -60 ? "sinal forte" : r.level >= -75 ? "sinal bom" : "sinal fraco";
+            Button b = printer ? Ui.primary(this, r.SSID + "\n" + (open ? "impressora" : "impressora com senha") + " · " + signal)
+                    : Ui.secondary(this, r.SSID + "\nrede aberta · " + signal);
+            b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+            b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            b.setOnClickListener(v -> {
+                readAdvanced.run();
+                if (!open && apPass.isEmpty()) {
+                    adv.setVisibility(View.VISIBLE);
+                    advToggle.setText("Avançado ▾");
+                    status.setTextColor(Ui.AMBER);
+                    status.setText("A rede \"" + r.SSID + "\" tem senha. Digite a senha da rede da impressora em Avançado e toque nela de novo.");
+                    return;
                 }
+                chosenSsid = r.SSID;
+                chosenSecured = !open;
+                chosenBssid = r.BSSID == null ? "" : r.BSSID;
+                if (legacy) {
+                    status.setTextColor(Ui.MUTED);
+                    status.setText("Neste Android, conecte o aparelho na rede \"" + r.SSID + "\" pelas configurações de Wi-Fi e depois toque em Já conectei.");
+                    return;
+                }
+                list.removeAllViews();
+                rescan.setEnabled(false);
+                status.setTextColor(Ui.MUTED);
+                status.setText("Conectando na rede \"" + r.SSID + "\"… confirme na janela do Android.");
+                requestPrinterNetwork(new NetCallback() {
+                    @Override public void available(Network network) { stepConfigure(network); }
+                    @Override public void unavailable() {
+                        rescan.setEnabled(true);
+                        status.setTextColor(Ui.RED);
+                        status.setText("Não conectou na rede \"" + r.SSID + "\". Confira se a impressora está ligada e perto do aparelho e toque em Procurar de novo.");
+                    }
+                });
             });
-        });
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            status.setText("Neste Android, conecte o aparelho na rede \"" + apPrefix + "\" pelas configurações de Wi-Fi e depois toque em Já conectei.");
+            list.addView(b, Ui.spaced(this, 6));
         }
     }
 
@@ -336,9 +471,17 @@ public class WizardActivity extends Activity {
     private void requestPrinterNetwork(NetCallback cb) {
         releasePrinterNetwork();
         ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-        WifiNetworkSpecifier.Builder spec = new WifiNetworkSpecifier.Builder()
-                .setSsidPattern(new PatternMatcher(apPrefix, PatternMatcher.PATTERN_PREFIX));
-        if (!apPass.isEmpty()) spec.setWpa2Passphrase(apPass);
+        WifiNetworkSpecifier.Builder spec = new WifiNetworkSpecifier.Builder();
+        if (!chosenSsid.isEmpty()) {
+            // Rede escolhida na lista do app: o Android só pede para confirmar essa rede
+            spec.setSsid(chosenSsid);
+            if (!chosenBssid.isEmpty()) {
+                try { spec.setBssid(MacAddress.fromString(chosenBssid)); } catch (Exception ignored) { /* só pelo nome */ }
+            }
+        } else {
+            spec.setSsidPattern(new PatternMatcher(apPrefix, PatternMatcher.PATTERN_PREFIX));
+        }
+        if (!apPass.isEmpty() && (chosenSsid.isEmpty() || chosenSecured)) spec.setWpa2Passphrase(apPass);
         NetworkRequest req = new NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -449,20 +592,47 @@ public class WizardActivity extends Activity {
         TextView title = Ui.text(this, "Esperando a impressora entrar no Wi-Fi", 20, true, Ui.INK);
         title.setGravity(Gravity.CENTER);
         card.addView(title, Ui.spaced(this, 12));
-        TextView status = Ui.text(this, "Ela reinicia e entra no \"" + ssid + "\". Leva até 1 minuto.", 15, false, Ui.MUTED);
+        TextView status = Ui.text(this, "Ela reinicia e entra no \"" + ssid + "\" com o endereço " + printerIp + ". Costuma levar até 1 minuto.", 15, false, Ui.MUTED);
         status.setGravity(Gravity.CENTER);
         card.addView(status, Ui.spaced(this, 6));
+        TextView timer = Ui.text(this, "Esperando há 0:00", 14, true, Ui.GREEN_DARK);
+        timer.setGravity(Gravity.CENTER);
+        card.addView(timer, Ui.spaced(this, 10));
+        TextView hint = Ui.text(this, "Está demorando? Desligue a impressora da tomada e ligue de novo. Algumas só entram no Wi-Fi depois de reiniciar. "
+                + "Este aparelho continua procurando.", 14, false, Ui.AMBER);
+        hint.setGravity(Gravity.CENTER);
+        hint.setVisibility(View.GONE);
+        card.addView(hint, Ui.spaced(this, 10));
         content.addView(card, Ui.spaced(this, 16));
+        Button stop = Ui.secondary(this, "Parar de esperar");
+        content.addView(stop, Ui.spaced(this, 16));
+
+        final int run = ++verifyRun;
+        final boolean[] stopped = {false};
+        final boolean[] rescanned = {false};
+        stop.setOnClickListener(v -> { stopped[0] = true; verifyRun++; stepNotFound(); });
 
         new Thread(() -> {
-            long until = System.currentTimeMillis() + 90_000;
+            long start = System.currentTimeMillis();
+            long until = start + 180_000;
             boolean found = false;
-            while (!destroyed && System.currentTimeMillis() < until) {
+            while (!destroyed && !stopped[0] && run == verifyRun && System.currentTimeMillis() < until) {
                 if (Printer.answers(this, printerIp, 2500)) { found = true; break; }
+                long secs = (System.currentTimeMillis() - start) / 1000;
+                if (secs >= 40 && !rescanned[0]) {
+                    // busca nova para saber, no fim, se a rede da impressora ainda está no ar
+                    rescanned[0] = true;
+                    try { ((WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE)).startScan(); } catch (Exception ignored) { /* sem busca */ }
+                }
+                main.post(() -> {
+                    if (destroyed || run != verifyRun) return;
+                    timer.setText(String.format(Locale.ROOT, "Esperando há %d:%02d", secs / 60, secs % 60));
+                    if (secs >= 45) hint.setVisibility(View.VISIBLE);
+                });
                 try { Thread.sleep(2500); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
             }
-            if (destroyed) return;
-            if (!found) { main.post(this::stepNotFound); return; }
+            if (destroyed || stopped[0] || run != verifyRun) return;
+            if (!found) { main.post(() -> { if (!destroyed && run == verifyRun) stepNotFound(); }); return; }
             Printer.save(this, printerIp, Printer.DEFAULT_PORT);
             String testErr = null;
             try { Printer.send(this, printerIp, Printer.DEFAULT_PORT, Printer.testReceipt(printerIp, Printer.DEFAULT_PORT)); }
@@ -477,8 +647,17 @@ public class WizardActivity extends Activity {
         content.addView(Ui.stepper(this, 4, 4, STEPS));
         LinearLayout card = Ui.card(this);
         card.addView(Ui.text(this, "A impressora não apareceu no Wi-Fi da loja", 20, true, Ui.INK));
-        card.addView(Ui.text(this, "Confira:\n• A senha do Wi-Fi \"" + ssid + "\" está certa?\n• O Wi-Fi da loja tem rede de 2,4 GHz? (a impressora não usa 5 GHz)\n"
-                + "• A impressora está perto do roteador?\n\nSe a rede \"" + apPrefix + "\" ainda aparecer, refaça o assistente com os dados corrigidos.", 15, false, Ui.MUTED), Ui.spaced(this, 8));
+        String apName = chosenSsid.isEmpty() ? apPrefix : chosenSsid;
+        if (printerApOnAir()) {
+            card.addView(Ui.text(this, "A rede \"" + apName + "\" da impressora continua no ar: ela recebeu os dados, mas ainda não entrou no Wi-Fi \"" + ssid + "\".", 15, true, Ui.AMBER), Ui.spaced(this, 8));
+        }
+        card.addView(Ui.text(this, "Tente nesta ordem:\n"
+                + "1. Desligue a impressora da tomada, ligue de novo e toque em Procurar de novo (espere até 1 minuto).\n"
+                + "2. Confira a senha do Wi-Fi \"" + ssid + "\" e se a loja tem rede de 2,4 GHz (a impressora não usa 5 GHz).\n"
+                + "3. Deixe a impressora mais perto do roteador.\n"
+                + "4. Se a rede \"" + apName + "\" continuar aparecendo depois de reiniciar, a impressora está no modo AP (rede própria). "
+                + "Segure o botão FEED ao ligar para imprimir o autoteste e troque para o modo STA, como diz o manual dela.\n\n"
+                + "Para mudar o nome ou a senha do Wi-Fi, toque em Refazer.", 15, false, Ui.MUTED), Ui.spaced(this, 8));
         content.addView(card, Ui.spaced(this, 16));
         LinearLayout row = Ui.row(this);
         Button restart = Ui.secondary(this, "Refazer");
