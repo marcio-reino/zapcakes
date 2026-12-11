@@ -38,12 +38,14 @@ const VK_KEY = 'pdv.vkeyboard'
 const readVk = () => { try { return localStorage.getItem(VK_KEY) === '1' } catch { return false } }
 
 // Escala da tela do PDV (Configurações → Aplicativo), por aparelho: aumenta letras, botões e cards juntos
-export const PDV_SCALES = [80, 90, 100, 110, 115, 120]
+export const PDV_SCALES = [90, 100, 110, 120, 130, 140]
 const SCALE_KEY = 'pdv.scale'
 const readScale = () => {
   try {
     const v = Number(localStorage.getItem(SCALE_KEY))
-    return PDV_SCALES.includes(v) ? v : 100
+    if (!v) return 100
+    // Tamanho guardado que saiu da lista (ex.: 80% ou 115% de antes): vai para o mais próximo
+    return PDV_SCALES.reduce((best, s) => (Math.abs(s - v) < Math.abs(best - v) ? s : best), 100)
   } catch { return 100 }
 }
 
