@@ -25,4 +25,10 @@ describe('resumo do pedido da confeitaria', () => {
     expect(o.deliveryAddress).toBeNull()
     expect(orderSummary({ ...order, deliveryType: 'ENTREGA' }, { internal: false }).deliveryAddress).toBe('Rua X, 1')
   })
+  it('pedido feito no PDV traz o número da venda só no PDV', () => {
+    const fromPdv = { ...order, sale: { number: 184 } }
+    expect(orderSummary(fromPdv).saleNumber).toBe(184)
+    expect(orderSummary(fromPdv, { internal: false }).saleNumber).toBeUndefined()
+    expect(orderSummary(order).saleNumber).toBeUndefined()
+  })
 })

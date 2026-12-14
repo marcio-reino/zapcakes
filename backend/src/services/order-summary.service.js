@@ -12,6 +12,7 @@ export const orderSummaryInclude = {
       additionals: { select: { id: true, description: true, quantity: true, price: true } },
     },
   },
+  sale: { select: { number: true } }, // pedido feito numa venda do PDV ("Pedido para a confeitaria")
 }
 
 const num = (v) => (v === null || v === undefined ? null : Number(v))
@@ -20,6 +21,8 @@ const num = (v) => (v === null || v === undefined ? null : Number(v))
 export function orderSummary(o, { prices = false, phone = true, internal = true } = {}) {
   const out = {
     ...(internal ? { id: o.id } : {}),
+    // Feito no PDV: número da venda (só no PDV; a página pública não mostra)
+    ...(internal && o.sale ? { saleNumber: o.sale.number } : {}),
     publicId: o.publicId,
     number: o.orderNumber,
     status: o.status,

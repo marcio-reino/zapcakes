@@ -189,13 +189,13 @@ export class PdvCashController {
     return sales.map(presentSale)
   }
 
-  // Pedidos da confeitaria (site, WhatsApp, painel) dos últimos 60 dias, para o botão "Pedidos da confeitaria" do PDV
-  // (o mesmo em todos os caixas). Os pedidos criados por uma venda do PDV já aparecem na própria venda e ficam de fora.
+  // Pedidos da confeitaria dos últimos 60 dias, para o botão "Pedidos da confeitaria" do PDV (o mesmo em todos os caixas):
+  // os do site, WhatsApp e painel e também os feitos no próprio PDV ("Pedido para a confeitaria", marcados com a venda).
   async orders(request) {
     const userId = request.user.id
     const since = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000)
     const orders = await prisma.order.findMany({
-      where: { userId, sale: { is: null }, createdAt: { gte: since } },
+      where: { userId, createdAt: { gte: since } },
       include: orderSummaryInclude,
       orderBy: { createdAt: 'desc' },
       take: 300,
@@ -213,8 +213,12 @@ export class PdvCashController {
     const status = String(request.body?.status || '')
     const notify = request.body?.notify === true
     if (!PDV_STATUS_CHOICES.includes(status)) return reply.status(400).send({ error: 'Situação inválida' })
-    const order = await prisma.order.findFirst({ where: { id: Number(request.params.id), userId, sale: { is: null } } })
+    const order = await prisma.order.findFirst({ where: { id: Number(request.params.id), userId }, include: { sale: { select: { number: true } } } })
     if (!order) return reply.status(404).send({ error: 'Pedido não encontrado' })
+    // Pedido feito no PDV foi pago no caixa: cancelar é pela venda (que cancela o pedido junto e acerta o caixa)
+    if (status === 'CANCELLED' && order.sale) {
+      return reply.status(400).send({ error: `Pedido feito no PDV: cancele a venda nº ${order.sale.number} na movimentação do caixa` })
+    }
     if (order.status === 'CANCELLED') return reply.status(400).send({ error: 'Pedido cancelado não muda mais de situação' })
     if (order.status === status) return reply.status(400).send({ error: `O pedido já está ${PDV_ORDER_STATUS[status].toLowerCase()}` })
 
@@ -237,7 +241,7 @@ export class PdvCashController {
   // Último pedido da confeitaria (para a bolinha vermelha de pedido novo no PDV): consulta leve, chamada de tempos em tempos
   async latestOrder(request) {
     const last = await prisma.order.findFirst({
-      where: { userId: request.user.id, sale: { is: null } },
+      where: { userId: request.user.id },
       orderBy: { id: 'desc' },
       select: { id: true },
     })

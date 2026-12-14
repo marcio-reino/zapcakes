@@ -229,6 +229,7 @@ export function ConfectioneryOrdersModal({ onClose, onPrint, seenId = 0, onSeen 
                           {isNew && <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-red-500 text-white">Novo</span>}
                         </p>
                         <p className="text-xs text-gray-500 dark:text-gray-400">{o.customerName}{o.customerPhone ? ` · ${o.customerPhone}` : ''}</p>
+                        {o.saleNumber && <PdvTag saleNumber={o.saleNumber} />}
                       </td>
                       <td className="px-3 py-3 align-top tabular-nums">{whenOf(o.createdAt)}</td>
                       <td className="px-3 py-3 align-top">
@@ -267,6 +268,7 @@ export function ConfectioneryOrdersModal({ onClose, onPrint, seenId = 0, onSeen 
                           Pedido {orderNo(o.number)}
                         </p>
                         <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{o.customerName}</p>
+                        {o.saleNumber && <PdvTag saleNumber={o.saleNumber} />}
                       </div>
                       <div className="text-right shrink-0 space-y-1">
                         <p className="font-bold tabular-nums">{brl(o.total)}</p>
@@ -309,6 +311,11 @@ const openBtn = 'inline-flex items-center px-4 py-2 rounded-lg bg-green-600 hove
 
 const itemsText = (o) => o.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')
 
+// Selo do pedido feito numa venda do PDV ("Pedido para a confeitaria")
+function PdvTag({ saleNumber }) {
+  return <span className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full text-xs font-medium bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-200">Feito no PDV · venda nº {saleNumber}</span>
+}
+
 function StatusBadge({ status }) {
   const [label, tone] = ORDER_STATUS[status] || [status, 'bg-gray-100 text-gray-700']
   return <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${tone}`}>{label}</span>
@@ -349,7 +356,9 @@ function OrderDetail({ order: o, onPrint, onClose, onChanged }) {
             <StatusBadge status={o.status} />
           </div>
 
-          <StatusControl status={o.status} onPick={(status) => setChanging({ status })} />
+          {o.saleNumber && <p className="text-sm text-gray-600 dark:text-gray-300"><PdvTag saleNumber={o.saleNumber} /> <span className="ml-1">Pago no caixa. Para cancelar, cancele a venda na movimentação do caixa.</span></p>}
+
+          <StatusControl status={o.status} fromPdv={!!o.saleNumber} onPick={(status) => setChanging({ status })} />
 
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-gray-600 dark:text-gray-300">
             {o.customerPhone && <span className="inline-flex items-center gap-1"><FiPhone size={13} /> {o.customerPhone}</span>}
@@ -416,7 +425,7 @@ function OrderDetail({ order: o, onPrint, onClose, onChanged }) {
 
 // Situação do pedido: as mesmas do painel de Pedidos. A atual fica marcada; pedido cancelado não muda mais.
 const STATUS_STEPS = ['CONFIRMED', 'PREPARING', 'READY', 'DELIVERED']
-function StatusControl({ status, onPick }) {
+function StatusControl({ status, fromPdv, onPick }) {
   const cancelled = status === 'CANCELLED'
   return (
     <div className="rounded-xl border border-gray-200 dark:border-gray-700 p-3">
@@ -434,10 +443,10 @@ function StatusControl({ status, onPick }) {
               </button>
             )
           })}
-          <button type="button" onClick={() => onPick('CANCELLED')}
+          {!fromPdv && <button type="button" onClick={() => onPick('CANCELLED')}
             className="ml-auto px-4 py-2.5 md:py-2 rounded-lg text-sm font-semibold border-2 border-red-300 text-red-600 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/30">
             Cancelar pedido
-          </button>
+          </button>}
         </div>
       )}
     </div>
