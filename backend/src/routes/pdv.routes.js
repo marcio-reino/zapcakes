@@ -9,6 +9,7 @@ import { PdvRegisterController } from '../controllers/pdv-register.controller.js
 import { PdvLogController } from '../controllers/pdv-log.controller.js'
 import { PdvVisionController } from '../controllers/pdv-vision.controller.js'
 import { PdvSettingsController } from '../controllers/pdv-settings.controller.js'
+import { PdvReceivableController } from '../controllers/pdv-receivable.controller.js'
 
 export async function pdvRoutes(app) {
   const controller = new PdvController()
@@ -22,6 +23,7 @@ export async function pdvRoutes(app) {
   const logs = new PdvLogController()
   const vision = new PdvVisionController()
   const settings = new PdvSettingsController()
+  const receivables = new PdvReceivableController()
 
   app.addHook('onRequest', app.authenticate)
 
@@ -56,6 +58,7 @@ export async function pdvRoutes(app) {
 
   // Clientes ("Pedido para a confeitaria")
   app.get('/customers/lookup', customers.lookup)
+  app.get('/customers/search', customers.search) // por nome, CPF ou celular (venda a prazo)
   app.post('/customers', customers.create)
 
   // Fornecedores
@@ -70,6 +73,11 @@ export async function pdvRoutes(app) {
   app.post('/invoices/xml', invoices.readXml)
   app.post('/invoices/download', invoices.download)
   app.post('/invoices', invoices.create)
+
+  // Contas a receber (vendas a prazo): lista, total em aberto e quitação no caixa do dia
+  app.get('/receivables', receivables.list)
+  app.get('/receivables/summary', receivables.summary)
+  app.post('/receivables/pay', receivables.pay)
 
   // Contas a pagar (parcelas das notas) e aviso de vencimento
   app.get('/payables/summary', payables.summary)

@@ -62,8 +62,37 @@ describe('summarizeSession', () => {
     const movements = [{ type: 'SANGRIA', amount: 50 }, { type: 'SUPRIMENTO', amount: 20 }]
     const s = summarizeSession({ openingAmount: 150 }, sales, movements)
     expect(s).toMatchObject({ salesCount: 2, cancelledCount: 1, totalSold: 35, discounts: 0.65, averageTicket: 17.5, sangrias: 50, suprimentos: 20 })
-    expect(s.byMethod).toEqual({ CASH: 10, PIX: 10, DEBIT: 15, CREDIT: 0 })
+    expect(s.byMethod).toEqual({ CASH: 10, PIX: 10, DEBIT: 15, CREDIT: 0, TERM: 0 })
     expect(s.expected).toEqual({ CASH: 130, PIX: 10, DEBIT: 15, CREDIT: 0 })
+  })
+
+  it('a prazo não entra na conferência; recebimento de conta a prazo entra na forma em que foi pago', () => {
+    const sales = [
+      { status: 'COMPLETED', total: 100, discount: 0, change: 0, payments: [{ method: 'CASH', amount: 40 }, { method: 'TERM', amount: 60 }] },
+    ]
+    const movements = [{ type: 'RECEBIMENTO', method: 'PIX', amount: 25 }, { type: 'RECEBIMENTO', method: 'CASH', amount: 10 }]
+    const s = summarizeSession({ openingAmount: 0 }, sales, movements)
+    expect(s.byMethod.TERM).toBe(60)
+    expect(s.received).toEqual({ CASH: 10, PIX: 25, DEBIT: 0, CREDIT: 0 })
+    expect(s.receivedTotal).toBe(35)
+    expect(s.expected).toEqual({ CASH: 50, PIX: 25, DEBIT: 0, CREDIT: 0 })
+  })
+})
+
+describe('venda a prazo', () => {
+  const products = new Map([[1, { id: 1, name: 'Bolo', soldBy: 'UNIT' }]])
+  const items = [{ productId: 1, quantity: 1, unitPrice: 100, total: 100 }]
+  it('aceita parte a prazo e o resto em dinheiro, com o código fiscal 05', () => {
+    const r = buildSale({ items, payments: [{ method: 'TERM', amount: 70 }, { method: 'CASH', amount: 30 }] }, products)
+    expect(r.error).toBeUndefined()
+    expect(r.data.payments.find((p) => p.method === 'TERM').fiscalCode).toBe('05')
+  })
+  it('recusa dois pagamentos a prazo e a prazo acima do total', () => {
+    expect(buildSale({ items, payments: [{ method: 'TERM', amount: 50 }, { method: 'TERM', amount: 50 }] }, products).error).toBeTruthy()
+    expect(buildSale({ items, payments: [{ method: 'TERM', amount: 120 }] }, products).error).toBeTruthy()
+  })
+  it('na conferência do fechamento não se conta a prazo', () => {
+    expect(parseCounted({ CASH: 1, PIX: 0, DEBIT: 0, CREDIT: 0 }).value).toEqual({ CASH: 1, PIX: 0, DEBIT: 0, CREDIT: 0 })
   })
 })
 

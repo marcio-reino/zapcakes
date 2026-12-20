@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import { FiX, FiChevronDown, FiChevronUp, FiSlash, FiArrowUpCircle, FiArrowDownCircle, FiPrinter, FiCloudOff } from 'react-icons/fi'
+import { LuHandCoins } from 'react-icons/lu'
 import api from '../../services/api.js'
-import { PAYMENT_METHODS, brl, kg } from './pdvUtils.js'
+import { ALL_PAYMENT_METHODS, brl, kg, methodLabel } from './pdvUtils.js'
 import { showCachedThenFetch, cacheTime } from './pdvCache.js'
 
 const timeOf = (d) => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-const methodName = (id) => PAYMENT_METHODS.find((m) => m.id === id)?.short || id
+const methodName = (id) => ALL_PAYMENT_METHODS.find((m) => m.id === id)?.short || id
 
 // Movimentação do caixa: vendas (com detalhe dos itens e cancelamento com motivo), sangrias e suprimentos,
 // todos juntos por horário, do mais recente para o mais antigo
@@ -62,6 +63,7 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
   const total = completed.reduce((t, s) => t + s.total, 0)
   const sangrias = movements.filter((m) => m.type === 'SANGRIA').reduce((t, m) => t + m.amount, 0)
   const suprimentos = movements.filter((m) => m.type === 'SUPRIMENTO').reduce((t, m) => t + m.amount, 0)
+  const recebimentos = movements.filter((m) => m.type === 'RECEBIMENTO').reduce((t, m) => t + m.amount, 0)
   // Vendas, sangrias e suprimentos numa lista só, por horário (mais recente em cima)
   const timeline = sales === null ? [] : [
     ...sales.map((sale) => ({ kind: 'sale', at: new Date(sale.soldAt).getTime(), sale })),
@@ -83,6 +85,7 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
               {completed.length} {completed.length === 1 ? 'venda' : 'vendas'} · {brl(total)}
               {sangrias > 0 && <span className="text-red-600 dark:text-red-400"> · sangrias −{brl(sangrias)}</span>}
               {suprimentos > 0 && <span className="text-green-700 dark:text-green-400"> · suprimentos +{brl(suprimentos)}</span>}
+              {recebimentos > 0 && <span className="text-emerald-700 dark:text-emerald-400"> · recebimentos a prazo +{brl(recebimentos)}</span>}
             </p>
           </div>
           <button onClick={onClose} className="p-2 -mr-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700" aria-label="Fechar"><FiX size={22} /></button>
@@ -119,6 +122,20 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
             if (entry.kind === 'movement') {
               const mv = entry.mv
               const out = mv.type === 'SANGRIA'
+              // Recebimento de conta a prazo: entra no caixa na forma em que o cliente pagou
+              if (mv.type === 'RECEBIMENTO') {
+                return (
+                  <div key={`m${mv.id}`} className="rounded-xl bg-white dark:bg-gray-800 shadow-sm border-l-4 border-l-emerald-500">
+                    <div className="flex items-center gap-3 p-4">
+                      <LuHandCoins className="shrink-0 text-emerald-600" size={18} />
+                      <span className="text-sm font-semibold w-24">Recebimento</span>
+                      <span className="text-sm text-gray-500 tabular-nums">{timeOf(mv.createdAt)}</span>
+                      <span className="flex-1 text-sm text-gray-600 dark:text-gray-300 truncate" title={mv.reason || ''}>{methodLabel(mv.method, 'short')}{mv.reason ? ` · ${mv.reason}` : ''}</span>
+                      <span className="font-bold tabular-nums text-emerald-700 dark:text-emerald-400">+{brl(mv.amount)}</span>
+                    </div>
+                  </div>
+                )
+              }
               return (
                 <div key={`m${mv.id}`} className={`rounded-xl bg-white dark:bg-gray-800 shadow-sm border-l-4 ${out ? 'border-l-red-500' : 'border-l-blue-500'}`}>
                   <div className="flex items-center gap-3 p-4">
@@ -164,7 +181,11 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
                       {s.change > 0 && <span>Troco {brl(s.change)}</span>}
                       {s.customerDocument && <span>CPF/CNPJ na nota</span>}
                       {s.order && <span>Pedido da confeitaria para <b className="text-gray-700 dark:text-gray-200">{s.order.customerName}</b></span>}
+                      {s.termCustomer && <span>A prazo para <b className="text-gray-700 dark:text-gray-200">{s.termCustomer.name}</b>{s.termCustomer.status === 'PAID' ? ' · já quitada' : ''}</span>}
                     </div>
+                    {s.termCustomer && !cancelled && cancelling?.id === s.id && (
+                      <p className="text-sm text-red-700 dark:text-red-300">A conta a prazo de {s.termCustomer.name} também será cancelada.</p>
+                    )}
                     {s.order && !cancelled && cancelling?.id === s.id && (
                       <p className="text-sm text-red-700 dark:text-red-300">O pedido #{String(s.order.number).padStart(5, '0')} da confeitaria também será cancelado.</p>
                     )}

@@ -5,7 +5,7 @@
 import qrcode from 'qrcode-generator'
 import { deflateSync } from 'fflate'
 import receiptFontUrl from '@fontsource/roboto-mono/files/roboto-mono-latin-700-normal.woff2?url'
-import { PAYMENT_METHODS } from './pdvUtils.js'
+import { ALL_PAYMENT_METHODS } from './pdvUtils.js'
 
 // ---------------------------------------------------------------------------
 // Preferências deste aparelho e textos do cupom (da conta, guardados também no aparelho para funcionar sem internet)
@@ -58,7 +58,7 @@ const money = (v) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDig
 const qtyText = (q, soldBy) => (soldBy === 'KG'
   ? `${Number(q).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`
   : `${Number(q).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} un`)
-const methodName = (id) => PAYMENT_METHODS.find((m) => m.id === id)?.label || id
+const methodName = (id) => ALL_PAYMENT_METHODS.find((m) => m.id === id)?.label || id
 
 // Quebra o texto em linhas de até `w` caracteres, sem cortar palavras quando dá
 function wrap(text, w) {
@@ -119,6 +119,7 @@ export function receiptLines(sale, settings, width = 48) {
   for (const p of sale.payments || []) push(pair(methodName(p.method), `R$ ${money(p.amount)}`, w))
   if (sale.change > 0) push(pair('Troco', `R$ ${money(sale.change)}`, w), { bold: true })
   if (sale.customerDocument) push(`CPF/CNPJ: ${sale.customerDocument}`)
+  if (sale.termCustomer) for (const t of wrap(`Cliente (a prazo): ${sale.termCustomer.name}`, w)) push(t, { bold: true })
   if (sale.order) for (const t of wrap(`Pedido #${String(sale.order.number).padStart(5, '0')} para ${sale.order.customerName}`, w)) push(t)
 
   // Rodapé: linhas configuradas e o QR Code da loja online com o texto ao lado

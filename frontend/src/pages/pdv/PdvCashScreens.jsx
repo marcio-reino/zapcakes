@@ -386,6 +386,20 @@ export function CloseCashScreen({ sessionId, pendingSales = 0, onSync, onBack, o
           <Stat label="Suprimentos" value={`+${brl(s.suprimentos)}`} />
         </div>
 
+        {/* A prazo: as vendas a prazo não entram na conferência (o dinheiro ainda não veio);
+            as contas a prazo quitadas neste caixa já estão somadas no esperado de cada forma */}
+        {(s.byMethod?.TERM > 0 || s.receivedTotal > 0) && (
+          <div className="rounded-2xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 px-4 md:px-5 py-3 text-sm text-amber-900 dark:text-amber-100 space-y-1">
+            {s.byMethod?.TERM > 0 && <p>Vendas a prazo: <b>{brl(s.byMethod.TERM)}</b> · ficaram em Contas a receber e não entram na conferência.</p>}
+            {s.receivedTotal > 0 && (
+              <p>
+                Contas a prazo recebidas neste caixa: <b>{brl(s.receivedTotal)}</b>
+                {' '}({PAYMENT_METHODS.filter((m) => s.received?.[m.id] > 0).map((m) => `${m.short} ${brl(s.received[m.id])}`).join(' · ')}) · já somadas no esperado.
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Conferência por forma de pagamento */}
         <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm overflow-hidden">
           <div className="px-4 md:px-5 py-3 border-b border-gray-200 dark:border-gray-700">

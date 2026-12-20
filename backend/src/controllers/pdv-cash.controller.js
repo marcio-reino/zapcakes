@@ -18,7 +18,11 @@ const fail = (reply, err) => {
 const PDV_ORDER_STATUS = { PENDING: 'Pendente', RESERVATION: 'Reserva', CONFIRMED: 'Confirmado', PREPARING: 'Preparando', READY: 'Pronto', DELIVERED: 'Entregue', CANCELLED: 'Cancelado' }
 const PDV_STATUS_CHOICES = ['CONFIRMED', 'PREPARING', 'READY', 'DELIVERED', 'CANCELLED']
 
-const saleInclude = { items: true, payments: true, order: { select: { id: true, orderNumber: true, customerName: true, status: true } } }
+const saleInclude = {
+  items: true, payments: true,
+  order: { select: { id: true, orderNumber: true, customerName: true, status: true } },
+  receivable: { select: { status: true, customer: { select: { id: true, name: true } } } }, // parte a prazo
+}
 
 function presentSession(s) {
   return {
@@ -44,6 +48,7 @@ function presentSale(s) {
     items: (s.items || []).map((i) => ({ id: i.id, productId: i.productId, name: i.name, soldBy: i.soldBy, quantity: Number(i.quantity), unitPrice: Number(i.unitPrice), total: Number(i.total) })),
     payments: (s.payments || []).map((p) => ({ method: p.method, amount: Number(p.amount) })),
     order: s.order ? { id: s.order.id, number: s.order.orderNumber, customerName: s.order.customerName, status: s.order.status } : null,
+    termCustomer: s.receivable ? { id: s.receivable.customer.id, name: s.receivable.customer.name, status: s.receivable.status } : null,
   }
 }
 
@@ -58,7 +63,7 @@ async function sessionSummary(session) {
   ])
   return {
     summary: summarizeSession(session, sales, movements),
-    movements: movements.map((m) => ({ id: m.id, type: m.type, amount: Number(m.amount), reason: m.reason, createdAt: m.createdAt })),
+    movements: movements.map((m) => ({ id: m.id, type: m.type, method: m.method, amount: Number(m.amount), reason: m.reason, createdAt: m.createdAt })),
   }
 }
 
@@ -282,6 +287,14 @@ export class PdvCashController {
       if (!orderCustomer) return reply.status(400).send({ error: 'Cliente do pedido não encontrado' })
     }
 
+    // A prazo: o cliente (cadastrado) fica devendo essa parte, que vira conta a receber
+    const termPayment = sale.payments.find((p) => p.method === 'TERM')
+    let termCustomer = null
+    if (termPayment) {
+      termCustomer = await prisma.customer.findFirst({ where: { id: Number(body.termCustomerId) || 0, userId, active: true }, select: { id: true, name: true } })
+      if (!termCustomer) return reply.status(400).send({ error: 'Informe o cliente da venda a prazo' })
+    }
+
     // Hora da venda: a do PDV (vendas feitas sem internet chegam depois), desde que fique entre a abertura
     // deste caixa e agora (não dá para lançar venda com data antiga nem no futuro)
     const sentAt = body.soldAt ? new Date(body.soldAt) : null
@@ -331,6 +344,11 @@ export class PdvCashController {
               await tx.product.update({ where: { id: it.productId }, data: { stock: { decrement: it.quantity } } })
             }
           }
+          // Conta a receber da parte a prazo, na mesma gravação da venda
+          if (termPayment) {
+            await tx.receivable.create({ data: { userId, customerId: termCustomer.id, saleId: row.id, saleNumber: number, amount: termPayment.amount } })
+            return { ...row, receivable: { status: 'OPEN', customer: termCustomer } }
+          }
           return row
         })
         const itemsCount = sale.items.length
@@ -340,8 +358,16 @@ export class PdvCashController {
           description: `Venda nº ${created.number} · ${itemsCount} ${itemsCount === 1 ? 'item' : 'itens'} · ${brl(created.total)} · ${paymentsText(sale.payments)}`
             + (Number(created.change) > 0 ? ` · troco ${brl(created.change)}` : '')
             + (Number(created.discount) > 0 ? ` · desconto ${brl(created.discount)}` : '')
-            + (created.order ? ` · pedido #${String(created.order.orderNumber).padStart(5, '0')} para ${created.order.customerName}` : ''),
+            + (created.order ? ` · pedido #${String(created.order.orderNumber).padStart(5, '0')} para ${created.order.customerName}` : '')
+            + (termPayment ? ` · a prazo para ${termCustomer.name}` : ''),
         })
+        if (termPayment) {
+          await pdvLog(request, {
+            category: 'FINANCEIRO', action: 'CONTA_A_RECEBER', amount: termPayment.amount, at: soldAt,
+            session: { id: session.id, operatorName: session.operatorName, register: session.register },
+            description: `Conta a receber: ${termCustomer.name} · venda nº ${created.number} · ${brl(termPayment.amount)} a prazo`,
+          })
+        }
         return reply.status(201).send(presentSale(created))
       } catch (err) {
         if (err?.code === 'P2002') {
@@ -368,6 +394,7 @@ export class PdvCashController {
       if (sale.status !== 'COMPLETED') throw httpError(409, 'Esta venda já foi cancelada')
       if (sale.session.status !== 'OPEN') throw httpError(409, 'Só dá para cancelar vendas do caixa aberto')
       if (sale.fiscalStatus === 'AUTHORIZED') throw httpError(409, 'Venda com cupom fiscal: cancele o cupom primeiro')
+      if (sale.receivable?.status === 'PAID') throw httpError(409, `A conta a prazo desta venda já foi quitada por ${sale.receivable.customer.name}: não dá para cancelar a venda`)
 
       const productIds = sale.items.map((i) => i.productId).filter(Boolean)
       const controlled = new Set((await prisma.product.findMany({ where: { id: { in: productIds }, stock: { not: null } }, select: { id: true } })).map((p) => p.id))
@@ -375,6 +402,11 @@ export class PdvCashController {
       const updated = await prisma.$transaction(async (tx) => {
         const r = await tx.sale.updateMany({ where: { id: sale.id, status: 'COMPLETED' }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason } })
         if (!r.count) throw httpError(409, 'Esta venda já foi cancelada')
+        // Conta a prazo ainda em aberto: cancelada junto (se foi quitada no meio do caminho, desfaz tudo)
+        if (sale.receivable) {
+          const rc = await tx.receivable.updateMany({ where: { saleId: sale.id, status: 'OPEN' }, data: { status: 'CANCELLED', cancelledAt: new Date() } })
+          if (!rc.count) throw httpError(409, 'A conta a prazo desta venda já foi quitada: não dá para cancelar a venda')
+        }
         // Venda que gerou pedido na confeitaria: o pedido é cancelado junto (sem aviso por WhatsApp)
         if (sale.orderId) {
           await tx.order.updateMany({ where: { id: sale.orderId, userId, status: { not: 'CANCELLED' } }, data: { status: 'CANCELLED' } })
@@ -388,7 +420,7 @@ export class PdvCashController {
       })
       await pdvLog(request, {
         category: 'VENDA', action: 'CANCELAMENTO', amount: Number(sale.total), session: sale.session,
-        description: `Venda nº ${sale.number} cancelada · ${brl(sale.total)} · motivo: ${reason}${sale.order ? ` · pedido #${String(sale.order.orderNumber).padStart(5, '0')} cancelado` : ''}`,
+        description: `Venda nº ${sale.number} cancelada · ${brl(sale.total)} · motivo: ${reason}${sale.order ? ` · pedido #${String(sale.order.orderNumber).padStart(5, '0')} cancelado` : ''}${sale.receivable ? ` · conta a prazo de ${sale.receivable.customer.name} cancelada` : ''}`,
       })
       return presentSale(updated)
     } catch (err) {

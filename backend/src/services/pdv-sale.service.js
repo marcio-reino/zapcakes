@@ -1,9 +1,12 @@
 // Regras da venda e do caixa do PDV
 
-export const PAYMENT_METHODS = ['CASH', 'PIX', 'DEBIT', 'CREDIT']
+// Formas que entram na gaveta/conferência do caixa (e as aceitas na quitação de conta a prazo)
+export const DRAWER_METHODS = ['CASH', 'PIX', 'DEBIT', 'CREDIT']
+// Formas aceitas na venda: as do caixa e "a prazo" (TERM: o cliente paga depois, vira conta a receber)
+export const PAYMENT_METHODS = [...DRAWER_METHODS, 'TERM']
 
-// Código da forma de pagamento na NFC-e (tPag)
-export const PAYMENT_FISCAL_CODES = { CASH: '01', CREDIT: '03', DEBIT: '04', PIX: '17' }
+// Código da forma de pagamento na NFC-e (tPag); a prazo = 05 (crédito loja)
+export const PAYMENT_FISCAL_CODES = { CASH: '01', CREDIT: '03', DEBIT: '04', PIX: '17', TERM: '05' }
 
 const round2 = (v) => Math.round(Number(v) * 100) / 100
 const round3 = (v) => Math.round(Number(v) * 1000) / 1000
@@ -104,11 +107,12 @@ export function buildSale(body = {}, products = new Map()) {
     if (!(amount > 0)) return { error: 'Valor de pagamento inválido' }
     payments.push({ method: p.method, amount, fiscalCode: PAYMENT_FISCAL_CODES[p.method] })
   }
+  if (payments.filter((p) => p.method === 'TERM').length > 1) return { error: 'Só um pagamento a prazo por venda' }
   const paid = round2(payments.reduce((s, p) => s + p.amount, 0))
   const nonCash = round2(payments.filter((p) => p.method !== 'CASH').reduce((s, p) => s + p.amount, 0))
   const cash = round2(paid - nonCash)
   if (paid < total) return { error: 'O pagamento não cobre o total da venda' }
-  if (nonCash > total) return { error: 'Pix e cartão não podem passar do total (só dinheiro gera troco)' }
+  if (nonCash > total) return { error: 'Pix, cartão e a prazo não podem passar do total (só dinheiro gera troco)' }
   const change = round2(paid - total)
   if (change > cash) return { error: 'Troco maior que o dinheiro recebido' }
 
@@ -122,9 +126,10 @@ export function buildSale(body = {}, products = new Map()) {
 // Caixa
 // ---------------------------------------------------------------------------
 
-// Resumo da sessão: vendas por forma (dinheiro já sem o troco), sangrias, suprimentos e esperado na conferência
+// Resumo da sessão: vendas por forma (dinheiro já sem o troco), sangrias, suprimentos, recebimentos de contas
+// a prazo e esperado na conferência. A prazo não entra na conferência: o dinheiro só chega quando a conta é quitada.
 export function summarizeSession(session, sales, movements) {
-  const byMethod = { CASH: 0, PIX: 0, DEBIT: 0, CREDIT: 0 }
+  const byMethod = { CASH: 0, PIX: 0, DEBIT: 0, CREDIT: 0, TERM: 0 }
   let salesCount = 0
   let totalSold = 0
   let discounts = 0
@@ -134,13 +139,17 @@ export function summarizeSession(session, sales, movements) {
     salesCount++
     totalSold += Number(s.total)
     discounts += Number(s.discount)
-    for (const p of s.payments) byMethod[p.method] += Number(p.amount)
+    for (const p of s.payments) byMethod[p.method] = (byMethod[p.method] || 0) + Number(p.amount)
     byMethod.CASH -= Number(s.change) // o troco sai da gaveta
   }
   const sangrias = movements.filter((m) => m.type === 'SANGRIA').reduce((t, m) => t + Number(m.amount), 0)
   const suprimentos = movements.filter((m) => m.type === 'SUPRIMENTO').reduce((t, m) => t + Number(m.amount), 0)
+  // Quitações de contas a prazo recebidas neste caixa, por forma
+  const received = { CASH: 0, PIX: 0, DEBIT: 0, CREDIT: 0 }
+  for (const m of movements) if (m.type === 'RECEBIMENTO' && received[m.method] !== undefined) received[m.method] += Number(m.amount)
   const opening = Number(session.openingAmount)
   for (const k of Object.keys(byMethod)) byMethod[k] = round2(byMethod[k])
+  for (const k of Object.keys(received)) received[k] = round2(received[k])
   return {
     openingAmount: round2(opening),
     salesCount,
@@ -151,11 +160,13 @@ export function summarizeSession(session, sales, movements) {
     byMethod,
     sangrias: round2(sangrias),
     suprimentos: round2(suprimentos),
+    received,
+    receivedTotal: round2(Object.values(received).reduce((t, v) => t + v, 0)),
     expected: {
-      CASH: round2(opening + byMethod.CASH + suprimentos - sangrias),
-      PIX: byMethod.PIX,
-      DEBIT: byMethod.DEBIT,
-      CREDIT: byMethod.CREDIT,
+      CASH: round2(opening + byMethod.CASH + suprimentos - sangrias + received.CASH),
+      PIX: round2(byMethod.PIX + received.PIX),
+      DEBIT: round2(byMethod.DEBIT + received.DEBIT),
+      CREDIT: round2(byMethod.CREDIT + received.CREDIT),
     },
   }
 }
@@ -163,7 +174,7 @@ export function summarizeSession(session, sales, movements) {
 // Valores contados no fechamento (todas as formas são obrigatórias)
 export function parseCounted(counted = {}) {
   const out = {}
-  for (const k of PAYMENT_METHODS) {
+  for (const k of DRAWER_METHODS) {
     const v = num(counted[k])
     if (!Number.isFinite(v) || v < 0) return { error: 'Informe o valor contado de todas as formas de pagamento' }
     out[k] = round2(v)

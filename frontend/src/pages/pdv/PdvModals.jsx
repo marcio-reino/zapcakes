@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { FiX, FiCheckCircle, FiDelete, FiTrash2, FiArrowDownCircle, FiArrowUpCircle, FiCloud, FiCloudOff } from 'react-icons/fi'
-import { LuBanknote, LuCreditCard, LuWallet, LuScale } from 'react-icons/lu'
+import { LuBanknote, LuCreditCard, LuWallet, LuScale, LuHandCoins, LuEllipsis } from 'react-icons/lu'
 import { MdPix } from 'react-icons/md'
-import { PAYMENT_METHODS, brl, kg, round2 } from './pdvUtils.js'
+import { PAYMENT_METHODS, brl, kg, round2, methodLabel } from './pdvUtils.js'
+import { OtherMethodsModal, TermPaymentModal } from './PdvTermPayment.jsx'
 
-export const METHOD_ICONS = { CASH: LuBanknote, PIX: MdPix, DEBIT: LuCreditCard, CREDIT: LuWallet }
+export const METHOD_ICONS = { CASH: LuBanknote, PIX: MdPix, DEBIT: LuCreditCard, CREDIT: LuWallet, TERM: LuHandCoins }
 
 // ---------------------------------------------------------------------------
 // Entrada numérica estilo maquininha: os dígitos entram pela direita (centavos ou gramas).
@@ -119,13 +120,16 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
   const [saving, setSaving] = useState(false)
   const [customerDocument, setCustomerDocument] = useState('')
   const [showDocument, setShowDocument] = useState(false)
+  const [sub, setSub] = useState(null) // janela por cima: 'others' (todas as formas) | 'term' (a prazo)
 
   const due = round2(Math.max(0, subtotal - discount))
   const paid = round2(payments.reduce((s, p) => s + p.amount, 0))
   const remaining = round2(Math.max(0, due - paid))
   const change = round2(Math.max(0, paid - due))
 
-  const entry = useDigitEntry(Math.round(remaining * 100), { onEnter: () => handleEnter() })
+  // Com outra janela por cima, o teclado vai para ela (não para o valor do pagamento)
+  const entry = useDigitEntry(Math.round(remaining * 100), { onEnter: () => handleEnter(), enabled: !sub })
+  const termPayment = payments.find((p) => p.method === 'TERM')
 
   // Valor digitado e ainda não lançado: se cobre o que falta, já libera o "Finalizar venda"
   // (ao finalizar, ele é lançado sozinho). Só dinheiro passa do valor e gera troco.
@@ -138,6 +142,23 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
   function selectMethod(id) {
     setMethod(id)
     entry.reset(Math.round(remaining * 100))
+  }
+
+  // "Outros": todas as formas; a prazo abre a escolha do cliente e do valor
+  function pickOther(id) {
+    if (id === 'TERM') { setSub('term'); return }
+    setSub(null)
+    selectMethod(id)
+  }
+
+  // Lança (ou troca) a parte a prazo: uma por venda, com o cliente
+  function addTerm({ customer, amount }) {
+    const others = payments.filter((p) => p.method !== 'TERM')
+    const next = [...others, { id: Date.now(), method: 'TERM', amount, customer }]
+    setPayments(next)
+    setSub(null)
+    const left = round2(Math.max(0, due - next.reduce((s, p) => s + p.amount, 0)))
+    entry.reset(Math.round(left * 100))
   }
 
   function addPayment() {
@@ -172,8 +193,9 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
     const finalChange = round2(Math.max(0, list.reduce((sum, p) => sum + p.amount, 0) - due))
     setSaving(true)
     try {
-      const result = await onSubmit({ payments: list.map(({ method: m, amount }) => ({ method: m, amount })), discount, customerDocument: docDigits })
-      setDone({ change: finalChange, number: result?.number, offline: !!result?.offline, order: result?.order || null, pendingOrder: !!result?.pendingOrder })
+      const term = list.find((p) => p.method === 'TERM')
+      const result = await onSubmit({ payments: list.map(({ method: m, amount }) => ({ method: m, amount })), discount, customerDocument: docDigits, termCustomer: term?.customer || null })
+      setDone({ change: finalChange, number: result?.number, offline: !!result?.offline, order: result?.order || null, pendingOrder: !!result?.pendingOrder, term: term ? { name: term.customer.name, amount: term.amount } : null })
     } catch {
       // o erro já foi mostrado por quem gravou; a venda continua na tela para tentar de novo
     } finally {
@@ -182,7 +204,7 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
   }
 
   function handleEnter() {
-    if (saving) return
+    if (saving || sub) return
     if (done) return onFinish(done)
     if (canFinish) finish()
     else addPayment()
@@ -215,6 +237,11 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
               Pedido <b>#{String(done.order.number).padStart(5, '0')}</b> criado na confeitaria para <b>{done.order.customerName}</b>
             </p>
           )}
+          {done.term && (
+            <p className="text-base px-4 py-2 rounded-xl bg-amber-50 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
+              <b>{brl(done.term.amount)}</b> a prazo para <b>{done.term.name}</b> · ficou em Contas a receber
+            </p>
+          )}
           {done.offline && done.pendingOrder && (
             <p className="text-sm text-gray-600 dark:text-gray-300">O pedido da confeitaria será criado quando a venda for enviada.</p>
           )}
@@ -238,9 +265,10 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
     : [{ label: 'Valor restante', value: remaining }]
 
   return (
+    <>
     <PdvModal
       title="Pagamento"
-      onClose={onClose}
+      onClose={() => { if (!sub) onClose() }}
       size="md:max-w-3xl"
       footer={
         <button
@@ -303,7 +331,10 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
                 return (
                   <div key={p.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700">
                     <Icon size={20} className="text-gray-500 dark:text-gray-400" />
-                    <span className="flex-1 text-gray-700 dark:text-gray-200">{PAYMENT_METHODS.find((m) => m.id === p.method).label}</span>
+                    <span className="flex-1 min-w-0 text-gray-700 dark:text-gray-200">
+                      {methodLabel(p.method)}
+                      {p.method === 'TERM' && <span className="block text-xs text-gray-500 dark:text-gray-400 truncate">{p.customer?.name} · em Contas a receber</span>}
+                    </span>
                     <span className="font-semibold text-gray-900 dark:text-white">{brl(p.amount)}</span>
                     <button onClick={() => removePayment(p.id)} className="p-1.5 text-gray-400 hover:text-red-600" aria-label="Remover pagamento">
                       <FiTrash2 size={16} />
@@ -332,7 +363,8 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
         {/* Entrada do pagamento */}
         <div className="flex flex-col gap-3">
           <div className="grid grid-cols-4 md:grid-cols-2 gap-2">
-            {PAYMENT_METHODS.map((m) => {
+            {/* Dinheiro, Pix e Débito; o quarto botão é "Outros" (crédito, a prazo e as demais formas) */}
+            {PAYMENT_METHODS.filter((m) => m.id !== 'CREDIT').map((m) => {
               const Icon = METHOD_ICONS[m.id]
               const active = method === m.id
               return (
@@ -350,6 +382,17 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
                 </button>
               )
             })}
+            <button
+              onClick={() => setSub('others')}
+              className={`flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 py-3 rounded-xl border-2 text-sm font-medium ${
+                method === 'CREDIT'
+                  ? 'border-green-600 bg-green-50 text-green-800 dark:bg-green-900/30 dark:text-green-300'
+                  : 'border-gray-200 text-gray-600 hover:border-gray-300 dark:border-gray-700 dark:text-gray-300'
+              }`}
+            >
+              {method === 'CREDIT' ? <LuWallet size={20} /> : <LuEllipsis size={20} />}
+              {method === 'CREDIT' ? <span>Crédito <span className="text-xs opacity-60">· Outros</span></span> : 'Outros'}
+            </button>
           </div>
 
           <div className="rounded-2xl border-2 border-green-600 px-4 py-3 text-right">
@@ -381,6 +424,25 @@ export function PaymentModal({ subtotal, initialMethod = 'CASH', onClose, onSubm
         </div>
       </div>
     </PdvModal>
+    {sub === 'others' && (
+      <OtherMethodsModal
+        current={method}
+        termDisabled={!navigator.onLine ? 'Precisa de internet' : remaining <= 0 && !termPayment ? 'A venda já está paga' : null}
+        onPick={pickOther}
+        onClose={() => setSub(null)}
+      />
+    )}
+    {sub === 'term' && (
+      <TermPaymentModal
+        due={due}
+        // A parte a prazo substitui a anterior: o que já estava a prazo volta a contar como "falta pagar"
+        remaining={round2(remaining + (termPayment?.amount || 0))}
+        initialCustomer={termPayment?.customer || null}
+        onConfirm={addTerm}
+        onClose={() => setSub(null)}
+      />
+    )}
+    </>
   )
 }
 

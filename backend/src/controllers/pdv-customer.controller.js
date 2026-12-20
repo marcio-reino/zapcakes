@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs'
 import prisma from '../config/database.js'
 import evolutionApi from '../config/evolution.js'
 import { normalizePhone, isValidPhone } from '../services/pdv-order.service.js'
+import { parseCustomerDocument } from '../services/pdv-sale.service.js'
 import { temporaryPassword, storeLoginUrl, buildWelcomeMessage, whatsappNumber } from '../services/customer-welcome.service.js'
 import { pdvLog } from '../services/pdv-log.service.js'
 
@@ -43,13 +44,13 @@ async function sendWelcome(request, userId, customer, password) {
 // É o mesmo cadastro do site: o cliente entra com o celular e a senha e vê o pedido em "Meus pedidos".
 // Ao cadastrar, ele recebe pelo WhatsApp o link do site, o login e a senha (digitada ou provisória).
 
-const present = (c) => ({ id: c.id, name: c.name, phone: c.phone, email: c.email, hasPassword: !!c.password })
+const present = (c) => ({ id: c.id, name: c.name, phone: c.phone, email: c.email, document: c.document || null, hasPassword: !!c.password })
 
 async function findByPhone(userId, phone) {
   const norm = normalizePhone(phone)
   const candidates = await prisma.customer.findMany({
     where: { userId, active: true, phone: { not: null } },
-    select: { id: true, name: true, phone: true, email: true, password: true },
+    select: { id: true, name: true, phone: true, email: true, password: true, document: true },
   })
   return candidates.find((c) => normalizePhone(c.phone) === norm) || null
 }
@@ -63,14 +64,38 @@ export class PdvCustomerController {
     return { customer: customer ? present(customer) : null }
   }
 
-  // POST /pdv/customers { name, phone, password? }
+  // GET /pdv/customers/search?q= → clientes por nome, CPF ou celular (venda a prazo)
+  async search(request, reply) {
+    const userId = request.user.id
+    const q = String(request.query?.q || '').trim().slice(0, 100)
+    if (q.length < 2) return reply.status(400).send({ error: 'Digite pelo menos 2 letras ou números' })
+    const d = q.replace(/\D/g, '')
+    const or = [{ name: { contains: q } }]
+    if (d.length >= 3) {
+      or.push({ phone: { contains: normalizePhone(d) || d } }, { document: { contains: d } })
+    }
+    const rows = await prisma.customer.findMany({
+      where: { userId, active: true, OR: or },
+      select: { id: true, name: true, phone: true, email: true, password: true, document: true },
+      orderBy: { name: 'asc' },
+      take: 20,
+    })
+    return { customers: rows.map(present) }
+  }
+
+  // POST /pdv/customers { name, phone, document?, password? }
   async create(request, reply) {
     const userId = request.user.id
-    const { name, phone, password } = request.body || {}
+    const { name, phone, password, document } = request.body || {}
     const cleanName = String(name || '').trim().slice(0, 191)
     if (!cleanName) return reply.status(400).send({ error: 'Informe o nome do cliente' })
     if (!isValidPhone(phone)) return reply.status(400).send({ error: 'Informe o celular com DDD' })
     if (password && String(password).length < 4) return reply.status(400).send({ error: 'A senha precisa ter pelo menos 4 caracteres' })
+    const doc = parseCustomerDocument(document)
+    if (doc.error) return reply.status(400).send({ error: 'CPF inválido' })
+    if (doc.value && await prisma.customer.findFirst({ where: { userId, document: doc.value, active: true }, select: { id: true } })) {
+      return reply.status(409).send({ error: 'Já existe um cliente com este CPF' })
+    }
 
     if (await findByPhone(userId, phone)) return reply.status(409).send({ error: 'Já existe um cliente com este celular' })
 
@@ -81,6 +106,7 @@ export class PdvCustomerController {
         userId,
         name: cleanName,
         phone: normalizePhone(phone),
+        document: doc.value,
         password: await bcrypt.hash(plain, 10),
       },
     })

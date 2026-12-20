@@ -8,7 +8,7 @@ export const LOG_CATEGORIES = ['VENDA', 'CAIXA', 'CADASTRO', 'FINANCEIRO', 'SEGU
 const brlFmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 export const brl = (v) => brlFmt.format(Number(v) || 0).replace(/ /g, ' ')
 
-export const METHOD_LABELS = { CASH: 'Dinheiro', PIX: 'Pix', DEBIT: 'Débito', CREDIT: 'Crédito' }
+export const METHOD_LABELS = { CASH: 'Dinheiro', PIX: 'Pix', DEBIT: 'Débito', CREDIT: 'Crédito', TERM: 'A prazo' }
 
 export function paymentsText(payments = []) {
   return payments.map((p) => `${METHOD_LABELS[p.method] || p.method} ${brl(p.amount)}`).join(' + ')

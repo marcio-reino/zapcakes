@@ -6,6 +6,11 @@ export const PAYMENT_METHODS = [
   { id: 'DEBIT', label: 'Cartão de débito', short: 'Débito' },
   { id: 'CREDIT', label: 'Cartão de crédito', short: 'Crédito' },
 ]
+// PAYMENT_METHODS: as formas do caixa (conferência do fechamento e quitação de conta a prazo).
+// A prazo: o cliente paga depois (vira conta a receber); só aparece no pagamento da venda, pelo botão "Outros".
+export const TERM_METHOD = { id: 'TERM', label: 'A prazo', short: 'A prazo' }
+export const ALL_PAYMENT_METHODS = [...PAYMENT_METHODS, TERM_METHOD]
+export const methodLabel = (id, field = 'label') => ALL_PAYMENT_METHODS.find((m) => m.id === id)?.[field] || id
 
 export const brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 export const kg = (v) => `${(Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`

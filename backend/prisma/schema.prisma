@@ -50,6 +50,7 @@ model User {
   pdvRegisters          PdvRegister[]
   pdvOperators          PdvOperator[]
   pdvLogs               PdvLog[]
+  receivables           Receivable[]
   productVisionImages   ProductVisionImage[]
   pdvSettings           PdvSettings?
   cashSessions          CashSession[]
@@ -80,8 +81,11 @@ model Customer {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  orders Order[]
+  document     String?  @db.VarChar(14) // CPF (ou CNPJ) do cliente: busca no PDV e conta a prazo
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders      Order[]
+  receivables Receivable[]
 
   @@map("customers")
 }
@@ -976,12 +980,14 @@ model CashSession {
 enum CashMovementType {
   SANGRIA
   SUPRIMENTO
+  RECEBIMENTO // quitação de conta a prazo, recebida no caixa do dia
 }
 
 model CashMovement {
   id        Int              @id @default(autoincrement())
   sessionId Int              @map("session_id")
   type      CashMovementType
+  method    PdvPaymentMethod? // forma do recebimento (só em RECEBIMENTO): dinheiro, Pix, débito ou crédito
   amount    Decimal          @db.Decimal(12, 2)
   reason    String?          @db.VarChar(255)
   createdAt DateTime         @default(now()) @map("created_at")
@@ -1010,6 +1016,7 @@ enum PdvPaymentMethod {
   PIX
   DEBIT
   CREDIT
+  TERM // a prazo: o cliente paga depois (vira conta a receber)
 }
 
 model Sale {
@@ -1046,9 +1053,10 @@ model Sale {
 
   user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   session  CashSession   @relation(fields: [sessionId], references: [id])
-  order    Order?        @relation(fields: [orderId], references: [id])
-  items    SaleItem[]
-  payments SalePayment[]
+  order      Order?        @relation(fields: [orderId], references: [id])
+  items      SaleItem[]
+  payments   SalePayment[]
+  receivable Receivable? // parte paga "a prazo"
 
   @@unique([userId, clientId])
   @@unique([userId, number])
@@ -1091,6 +1099,40 @@ model SalePayment {
   sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
 
   @@map("sale_payments")
+}
+
+enum ReceivableStatus {
+  OPEN
+  PAID
+  CANCELLED
+}
+
+// Conta a receber: a parte de uma venda do PDV paga "a prazo". Quitada no caixa do dia,
+// em dinheiro, Pix, débito ou crédito (vira um RECEBIMENTO na movimentação daquele caixa).
+model Receivable {
+  id               Int               @id @default(autoincrement())
+  userId           Int               @map("user_id")
+  customerId       Int               @map("customer_id")
+  saleId           Int               @unique @map("sale_id")
+  saleNumber       Int               @map("sale_number")
+  amount           Decimal           @db.Decimal(12, 2)
+  status           ReceivableStatus  @default(OPEN)
+  paidAt           DateTime?         @map("paid_at")
+  paidMethod       PdvPaymentMethod? @map("paid_method")
+  paidSessionId    Int?              @map("paid_session_id") // caixa em que foi recebida
+  paidMovementId   Int?              @map("paid_movement_id") // RECEBIMENTO na movimentação desse caixa
+  paidOperatorName String?           @map("paid_operator_name") @db.VarChar(100)
+  cancelledAt      DateTime?         @map("cancelled_at")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id])
+  sale     Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
+  @@index([customerId])
+  @@map("receivables")
 }
 
 // Certificado digital A1 da padaria (NFC-e e notas de entrada na SEFAZ).

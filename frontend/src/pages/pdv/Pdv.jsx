@@ -5,7 +5,7 @@ import {
   FiArrowUpCircle, FiArrowDownCircle, FiDollarSign, FiList, FiDownload, FiSettings, FiLock, FiSearch, FiFileText,
   FiChevronDown, FiChevronLeft, FiCalendar,
 } from 'react-icons/fi'
-import { LuScanBarcode, LuScale, LuPackagePlus, LuPackage, LuFileInput, LuTruck, LuCake } from 'react-icons/lu'
+import { LuScanBarcode, LuScale, LuPackagePlus, LuPackage, LuFileInput, LuTruck, LuCake, LuHandCoins } from 'react-icons/lu'
 import { useTheme } from '../../contexts/ThemeContext.jsx'
 import { useAuth } from '../../contexts/AuthContext.jsx'
 import api from '../../services/api.js'
@@ -21,6 +21,7 @@ import { PdvProductForm } from './PdvProductForm.jsx'
 import { PdvInvoiceImport } from './PdvInvoiceImport.jsx'
 import { PayablesBadge, PayablesPanel, usePayablesSummary, usePayablesDailyAlert } from './PdvPayables.jsx'
 import { SalesPanel } from './PdvSalesPanel.jsx'
+import { ReceivablesPanel } from './PdvReceivables.jsx'
 import { ConfectioneryOrdersModal, PulseDot, useOrdersAlert } from './PdvConfectioneryOrders.jsx'
 import { usePdvSync } from './pdvOffline.js'
 import { useInstallApp } from './pdvInstall.js'
@@ -53,7 +54,7 @@ const readScale = () => {
 // Caixa (abertura, sangria/suprimento, fechamento) e vendas são gravados no servidor.
 
 // Versão do PDV mostrada no fim do menu principal
-const PDV_VERSION = '1.0.4'
+const PDV_VERSION = '1.0.5'
 
 // Id da venda gerado no PDV: reenviar a mesma venda não duplica
 const newClientId = () => (window.crypto?.randomUUID
@@ -444,11 +445,12 @@ export default function Pdv() {
       items: s.items.map((i) => ({ name: i.name, qty: i.quantity, soldBy: i.soldBy, price: i.unitPrice, total: i.total })),
       subtotal: s.subtotal, discount: s.discount, total: s.total, payments: s.payments, change: s.change,
       customerDocument: s.customerDocument, order: s.order ? { number: s.order.number, customerName: s.order.customerName } : null,
+      termCustomer: s.termCustomer ? { name: s.termCustomer.name } : null,
     }
   }
 
   // Grava a venda no servidor (chamado pela janela de pagamento)
-  async function submitSale({ payments, discount, customerDocument }) {
+  async function submitSale({ payments, discount, customerDocument, termCustomer }) {
     const order = modal.order
     const payload = {
       clientId: modal.clientId,
@@ -458,6 +460,7 @@ export default function Pdv() {
       discount,
       payments,
       customerDocument,
+      ...(termCustomer ? { termCustomerId: termCustomer.id } : {}), // a prazo: conta a receber deste cliente
       ...(order ? { order: { customerId: order.customer.id, pickupDate: order.pickupDate, pickupTime: order.pickupTime, notes: order.notes } } : {}),
     }
     const total = round2(cart.reduce((t, i) => t + i.total, 0) - discount)
@@ -480,6 +483,7 @@ export default function Pdv() {
         items: cart.map((i) => ({ name: i.name, qty: i.qty, soldBy: i.soldBy, price: i.price, total: i.total })),
         subtotal, discount, total, payments, change: round2(Math.max(0, paid - total)), customerDocument,
         order: result?.order ? { number: result.order.number, customerName: result.order.customerName } : null,
+        termCustomer: termCustomer ? { name: termCustomer.name } : null,
       }
       if (readPrinterPrefs().auto) printReceipt(lastReceiptRef.current)
       return result
@@ -699,6 +703,7 @@ export default function Pdv() {
                 {financeOpen && !financePos && (
                   <div className="ml-6 border-l border-gray-200 dark:border-gray-700">
                     <MenuItem icon={FiCalendar} label="Contas a pagar" onClick={() => { setMenuOpen(false); openPayables() }} />
+                    <MenuItem icon={LuHandCoins} label="Contas a receber" onClick={() => { setMenuOpen(false); setModal({ type: 'receivables' }) }} />
                     <MenuItem icon={LuFileInput} label="Importar nota fiscal" hint="F6" onClick={() => { setMenuOpen(false); setModal({ type: 'invoice' }) }} />
                   </div>
                 )}
@@ -717,6 +722,7 @@ export default function Pdv() {
                   className="fixed z-40 w-64 rounded-xl bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 shadow-2xl border border-gray-200 dark:border-gray-700 py-2 text-sm animate-fadeIn"
                 >
                   <MenuItem icon={FiCalendar} label="Contas a pagar" onClick={() => { setMenuOpen(false); openPayables() }} />
+                  <MenuItem icon={LuHandCoins} label="Contas a receber" onClick={() => { setMenuOpen(false); setModal({ type: 'receivables' }) }} />
                   <MenuItem icon={LuFileInput} label="Importar nota fiscal" hint="F6" onClick={() => { setMenuOpen(false); setModal({ type: 'invoice' }) }} />
                 </div>
               )}
@@ -1097,6 +1103,9 @@ export default function Pdv() {
           onClose={() => { setRegVersion((v) => v + 1); closeModal() }}
           onOpenSales={(r) => setModal({ type: 'sales', sessionId: r.lastSession.id, title: r.name, back: { type: 'registers' } })}
         />
+      )}
+      {modal?.type === 'receivables' && (
+        <ReceivablesPanel session={session} onClose={closeModal} />
       )}
       {modal?.type === 'payables' && (
         <PayablesPanel onClose={closeModal} onChanged={reloadPayables} />

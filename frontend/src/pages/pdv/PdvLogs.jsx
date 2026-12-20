@@ -3,12 +3,12 @@ import toast from 'react-hot-toast'
 import { FiX, FiSearch, FiRefreshCw, FiChevronDown, FiFileText, FiCloudOff } from 'react-icons/fi'
 import api from '../../services/api.js'
 import DatePicker from '../../components/DatePicker.jsx'
-import { brl, PAYMENT_METHODS } from './pdvUtils.js'
+import { brl, ALL_PAYMENT_METHODS } from './pdvUtils.js'
 import { cacheGet, cacheSet, cacheTime } from './pdvCache.js'
 
 const plain = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const dayOf = (d) => new Date(d).toLocaleDateString('sv-SE') // AAAA-MM-DD no fuso do aparelho
-const methodShort = (id) => PAYMENT_METHODS.find((m) => m.id === id)?.short || id
+const methodShort = (id) => ALL_PAYMENT_METHODS.find((m) => m.id === id)?.short || id
 
 // Filtros aplicados no aparelho (cópia guardada e vendas que ainda não foram enviadas)
 function matches(l, { filter, q, date }) {
