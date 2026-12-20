@@ -82,6 +82,7 @@ model Customer {
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   document     String?  @db.VarChar(14) // CPF (ou CNPJ) do cliente: busca no PDV e conta a prazo
+  termAllowed  Boolean  @default(false) @map("term_allowed") // habilitado para venda a prazo (quando não é para todos)
 
   user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   orders      Order[]
@@ -1205,6 +1206,7 @@ model PdvSettings {
   qrText         String?  @map("qr_text") @db.VarChar(120) // texto ao lado do QR Code
   orderShowPrices Boolean @default(false) @map("order_show_prices") // pedido da confeitaria impresso/aberto com os valores
   orderQrEnabled  Boolean @default(true) @map("order_qr_enabled") // QR Code com o link público do pedido na ficha impressa
+  termAllCustomers Boolean @default(true) @map("term_all_customers") // venda a prazo para todos os clientes (desligado: só os habilitados)
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

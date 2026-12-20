@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import toast from 'react-hot-toast'
-import { FiSearch, FiUserPlus, FiCheckCircle, FiUser } from 'react-icons/fi'
+import { FiSearch, FiUserPlus, FiCheckCircle, FiUser, FiUsers } from 'react-icons/fi'
 import api from '../../services/api.js'
 import { PdvModal, METHOD_ICONS } from './PdvModals.jsx'
 import { ALL_PAYMENT_METHODS, brl, round2 } from './pdvUtils.js'
@@ -64,6 +64,7 @@ export function OtherMethodsModal({ current, termDisabled, onPick, onClose }) {
 export function TermPaymentModal({ due, remaining, initialCustomer = null, onConfirm, onClose }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(null) // null | 'loading' | []
+  const [listing, setListing] = useState(false) // mostrando a lista dos clientes habilitados (botão ao lado da busca)
   const [customer, setCustomer] = useState(initialCustomer)
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState({ name: '', phone: '', document: '' })
@@ -77,6 +78,7 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
   // Busca enquanto digita (espera uma pausa de 300 ms)
   useEffect(() => {
     const q = query.trim()
+    if (listing) return undefined
     if (q.length < 2) { setResults(null); return undefined }
     const my = ++seq.current
     setResults('loading')
@@ -92,7 +94,22 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
       }
     }, 300)
     return () => clearTimeout(t)
-  }, [query])
+  }, [query, listing])
+
+  // Clientes habilitados individualmente para venda a prazo: lista rápida para escolher
+  async function showAllowed() {
+    if (listing) { setListing(false); setResults(null); return }
+    setListing(true)
+    setQuery('')
+    setResults('loading')
+    try {
+      const { data } = await api.get('/pdv/term-settings')
+      setResults(data.customers.map((c) => ({ ...c, canTerm: true })))
+    } catch (err) {
+      setResults([])
+      toast.error(err.response?.data?.error || (err.response ? 'Não foi possível carregar os clientes' : 'Sem internet: a venda a prazo precisa de conexão'))
+    }
+  }
 
   function startCreate() {
     const q = query.trim()
@@ -118,7 +135,8 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
       const { data } = await api.post('/pdv/customers', { name: form.name.trim(), phone, document: doc || undefined })
       setCustomer(data.customer)
       setCreating(false)
-      if (data.welcome?.sent) toast.success('Cliente cadastrado. Site, login e senha enviados pelo WhatsApp')
+      if (data.customer?.canTerm === false) toast('Cliente cadastrado, mas ainda não habilitado para venda a prazo (Configurações → Clientes)', { icon: '⚠️', duration: 6000 })
+      else if (data.welcome?.sent) toast.success('Cliente cadastrado. Site, login e senha enviados pelo WhatsApp')
       else toast.success('Cliente cadastrado')
     } catch (err) {
       toast.error(err.response?.data?.error || 'Não foi possível cadastrar o cliente')
@@ -128,10 +146,12 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
   }
 
   const value = moneyValue(amount)
-  const valid = !!customer && value > 0 && value <= round2(remaining) + 0.001
+  const blocked = customer && customer.canTerm === false // venda a prazo só para os habilitados
+  const valid = !!customer && !blocked && value > 0 && value <= round2(remaining) + 0.001
 
   function confirm() {
     if (!customer) return toast.error('Escolha ou cadastre o cliente')
+    if (blocked) return toast.error(`${customer.name} não está habilitado para venda a prazo`)
     if (!(value > 0)) return toast.error('Informe o valor a prazo')
     if (value > round2(remaining) + 0.001) return toast.error(`O valor a prazo não pode passar de ${brl(remaining)}`)
     onConfirm({ customer, amount: round2(value) })
@@ -148,8 +168,11 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
       footer={
         <div className="flex justify-end gap-3">
           <button type="button" onClick={onClose} className="px-5 py-3 rounded-xl border border-gray-300 dark:border-gray-600 font-medium">Voltar</button>
-          <button type="button" onClick={confirm} disabled={!valid} className="px-6 py-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">
-            Lançar a prazo {value > 0 ? brl(value) : ''}
+          <button type="button" onClick={startCreate} disabled={creating} className="flex items-center gap-2 px-5 py-3 rounded-xl border-2 border-green-600 text-green-700 dark:text-green-400 font-semibold hover:bg-green-50 dark:hover:bg-green-900/30 disabled:opacity-40">
+            <FiUserPlus /> Novo cliente
+          </button>
+          <button type="button" onClick={confirm} disabled={!valid} className="px-8 py-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold">
+            Lançar
           </button>
         </div>
       }
@@ -157,15 +180,19 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
       <div className="space-y-5">
         {/* Cliente */}
         {customer ? (
-          <div className="flex items-start gap-3 rounded-xl border-2 border-green-600 bg-green-50 dark:bg-green-900/20 p-4">
-            <FiCheckCircle className="text-green-600 mt-0.5 shrink-0" size={22} />
+          <div className={`flex items-center gap-3 rounded-xl border-2 p-4 ${blocked ? 'border-amber-500 bg-amber-50 dark:bg-amber-900/20' : 'border-green-600 bg-green-50 dark:bg-green-900/20'}`}>
+            <FiCheckCircle className={`shrink-0 ${blocked ? 'text-amber-600' : 'text-green-600'}`} size={22} />
             <div className="flex-1 min-w-0">
               <p className="font-semibold text-lg text-gray-900 dark:text-white">{customer.name}</p>
               <p className="text-sm text-gray-600 dark:text-gray-300 tabular-nums">
                 {[customer.phone && phoneMask(customer.phone), customer.document && `CPF ${cpfMask(customer.document)}`].filter(Boolean).join(' · ') || 'Sem celular e CPF'}
               </p>
+              {blocked && <p className="mt-1 text-sm font-medium text-amber-800 dark:text-amber-200">Não está habilitado para venda a prazo. Habilite em Configurações → Clientes.</p>}
             </div>
-            <button type="button" onClick={() => { setCustomer(null); setTimeout(() => searchRef.current?.focus(), 50) }} className="shrink-0 text-sm font-semibold text-green-700 dark:text-green-400 hover:underline">Trocar</button>
+            <button type="button" onClick={() => { setCustomer(null); setTimeout(() => searchRef.current?.focus(), 50) }}
+              className="shrink-0 px-5 py-2.5 rounded-xl bg-white dark:bg-gray-800 border-2 border-green-600 text-green-700 dark:text-green-400 font-semibold hover:bg-green-100 dark:hover:bg-gray-700">
+              Trocar
+            </button>
           </div>
         ) : creating ? (
           <div className="rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-600 p-4 space-y-3">
@@ -195,18 +222,26 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
         ) : (
           <div>
             <label className={label} htmlFor="pdv-term-search">Cliente</label>
-            <div className="relative">
-              <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-              <input
-                id="pdv-term-search"
-                ref={searchRef}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                autoComplete="off"
-                placeholder="Nome, CPF ou celular"
-                className={`${input} pl-11 border-2 border-green-600`}
-              />
+            <div className="flex gap-2">
+              <div className="relative flex-1 min-w-0">
+                <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+                <input
+                  id="pdv-term-search"
+                  ref={searchRef}
+                  value={query}
+                  onChange={(e) => { setListing(false); setQuery(e.target.value) }}
+                  autoComplete="off"
+                  placeholder="Nome, CPF ou celular"
+                  className={`${input} pl-11 border-2 border-green-600`}
+                />
+              </div>
+              <button type="button" onClick={showAllowed} aria-pressed={listing}
+                title="Clientes habilitados para venda a prazo" aria-label="Clientes habilitados para venda a prazo"
+                className={`shrink-0 px-4 rounded-xl border-2 ${listing ? 'border-green-600 bg-green-600 text-white' : 'border-green-600 text-green-700 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/30'}`}>
+                <FiUsers size={20} />
+              </button>
             </div>
+            {listing && <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Clientes habilitados para venda a prazo</p>}
             <div className="mt-2 max-h-64 overflow-y-auto space-y-1.5">
               {results === 'loading' && <p className="text-sm text-gray-500 px-1 py-2">Procurando…</p>}
               {Array.isArray(results) && results.map((c) => (
@@ -219,13 +254,13 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
                       {[c.phone && phoneMask(c.phone), c.document && `CPF ${cpfMask(c.document)}`].filter(Boolean).join(' · ') || 'Sem celular e CPF'}
                     </span>
                   </span>
+                  {c.canTerm === false && <span className="shrink-0 text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">Não habilitado</span>}
                 </button>
               ))}
-              {Array.isArray(results) && results.length === 0 && <p className="text-sm text-gray-500 px-1 py-2">Nenhum cliente encontrado.</p>}
+              {Array.isArray(results) && results.length === 0 && (
+                <p className="text-sm text-gray-500 px-1 py-2">{listing ? 'Nenhum cliente habilitado individualmente. Habilite em Configurações → Clientes.' : 'Nenhum cliente encontrado.'}</p>
+              )}
             </div>
-            <button type="button" onClick={startCreate} className="mt-3 flex items-center gap-2 text-green-700 dark:text-green-400 font-semibold hover:underline">
-              <FiUserPlus /> Cadastrar novo cliente
-            </button>
           </div>
         )}
 

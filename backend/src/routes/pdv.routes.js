@@ -59,6 +59,9 @@ export async function pdvRoutes(app) {
   // Clientes ("Pedido para a confeitaria")
   app.get('/customers/lookup', customers.lookup)
   app.get('/customers/search', customers.search) // por nome, CPF ou celular (venda a prazo)
+  app.put('/customers/:id/term', customers.setTerm) // habilita/tira da venda a prazo (senha de acesso)
+  app.get('/term-settings', customers.termSettings)
+  app.put('/term-settings', customers.updateTermSettings) // a prazo para todos ou só alguns (senha de acesso)
   app.post('/customers', customers.create)
 
   // Fornecedores

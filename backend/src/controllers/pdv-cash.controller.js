@@ -5,6 +5,7 @@ import { parsePdvOrder, orderDataFromSale } from '../services/pdv-order.service.
 import { pdvLog, brl, paymentsText } from '../services/pdv-log.service.js'
 import { orderSummary, orderSummaryInclude, ensurePublicIds } from '../services/order-summary.service.js'
 import { OrderController } from './order.controller.js'
+import { termForAll } from './pdv-customer.controller.js'
 
 const round2 = (v) => Math.round(Number(v) * 100) / 100
 const MAX_CASH = 1000000 // teto de troco inicial, sangria e suprimento
@@ -291,8 +292,11 @@ export class PdvCashController {
     const termPayment = sale.payments.find((p) => p.method === 'TERM')
     let termCustomer = null
     if (termPayment) {
-      termCustomer = await prisma.customer.findFirst({ where: { id: Number(body.termCustomerId) || 0, userId, active: true }, select: { id: true, name: true } })
-      if (!termCustomer) return reply.status(400).send({ error: 'Informe o cliente da venda a prazo' })
+      const found = await prisma.customer.findFirst({ where: { id: Number(body.termCustomerId) || 0, userId, active: true }, select: { id: true, name: true, termAllowed: true } })
+      if (!found) return reply.status(400).send({ error: 'Informe o cliente da venda a prazo' })
+      // Venda a prazo só para os clientes habilitados (Configurações do PDV → Clientes), quando não é para todos
+      if (!found.termAllowed && !(await termForAll(userId))) return reply.status(400).send({ error: `${found.name} não está habilitado para venda a prazo` })
+      termCustomer = { id: found.id, name: found.name }
     }
 
     // Hora da venda: a do PDV (vendas feitas sem internet chegam depois), desde que fique entre a abertura

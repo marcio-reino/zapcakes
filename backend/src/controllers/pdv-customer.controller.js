@@ -5,6 +5,7 @@ import { normalizePhone, isValidPhone } from '../services/pdv-order.service.js'
 import { parseCustomerDocument } from '../services/pdv-sale.service.js'
 import { temporaryPassword, storeLoginUrl, buildWelcomeMessage, whatsappNumber } from '../services/customer-welcome.service.js'
 import { pdvLog } from '../services/pdv-log.service.js'
+import { requireAccessPassword } from '../services/access-password.service.js'
 
 // Envia as boas-vindas (site, login e senha) pelo WhatsApp do ZapCakes; se ele estiver fora do ar,
 // pelo WhatsApp conectado da própria confeitaria. Nunca derruba o cadastro: devolve o que aconteceu.
@@ -44,7 +45,13 @@ async function sendWelcome(request, userId, customer, password) {
 // É o mesmo cadastro do site: o cliente entra com o celular e a senha e vê o pedido em "Meus pedidos".
 // Ao cadastrar, ele recebe pelo WhatsApp o link do site, o login e a senha (digitada ou provisória).
 
-const present = (c) => ({ id: c.id, name: c.name, phone: c.phone, email: c.email, document: c.document || null, hasPassword: !!c.password })
+const present = (c) => ({ id: c.id, name: c.name, phone: c.phone, email: c.email, document: c.document || null, hasPassword: !!c.password, termAllowed: !!c.termAllowed })
+
+// Venda a prazo: para todos os clientes (padrão) ou só para os habilitados nas Configurações do PDV → Clientes
+export async function termForAll(userId) {
+  const row = await prisma.pdvSettings.findUnique({ where: { userId }, select: { termAllCustomers: true } })
+  return row ? row.termAllCustomers !== false : true
+}
 
 async function findByPhone(userId, phone) {
   const norm = normalizePhone(phone)
@@ -76,11 +83,60 @@ export class PdvCustomerController {
     }
     const rows = await prisma.customer.findMany({
       where: { userId, active: true, OR: or },
-      select: { id: true, name: true, phone: true, email: true, password: true, document: true },
+      select: { id: true, name: true, phone: true, email: true, password: true, document: true, termAllowed: true },
       orderBy: { name: 'asc' },
       take: 20,
     })
-    return { customers: rows.map(present) }
+    const all = await termForAll(userId)
+    return { termForAll: all, customers: rows.map((c) => ({ ...present(c), canTerm: all || !!c.termAllowed })) }
+  }
+
+  // GET /pdv/term-settings → { allCustomers, customers: [habilitados] }
+  async termSettings(request) {
+    const userId = request.user.id
+    const [all, customers] = await Promise.all([
+      termForAll(userId),
+      prisma.customer.findMany({
+        where: { userId, active: true, termAllowed: true },
+        select: { id: true, name: true, phone: true, email: true, password: true, document: true, termAllowed: true },
+        orderBy: { name: 'asc' },
+      }),
+    ])
+    return { allCustomers: all, customers: customers.map(present) }
+  }
+
+  // PUT /pdv/term-settings { allCustomers, password } (senha de acesso)
+  async updateTermSettings(request, reply) {
+    const userId = request.user.id
+    if (typeof request.body?.allCustomers !== 'boolean') return reply.status(400).send({ error: 'Informe se a venda a prazo vale para todos' })
+    if (!(await requireAccessPassword(request, reply))) return reply
+    const allCustomers = request.body.allCustomers
+    await prisma.pdvSettings.upsert({ where: { userId }, create: { userId, termAllCustomers: allCustomers }, update: { termAllCustomers: allCustomers } })
+    await pdvLog(request, {
+      category: 'CADASTRO', action: 'A_PRAZO_CONFIG',
+      description: allCustomers ? 'Venda a prazo liberada para todos os clientes' : 'Venda a prazo só para os clientes habilitados',
+    })
+    return { allCustomers }
+  }
+
+  // PUT /pdv/customers/:id/term { allowed, password } (senha de acesso): habilita ou tira o cliente da venda a prazo
+  async setTerm(request, reply) {
+    const userId = request.user.id
+    if (typeof request.body?.allowed !== 'boolean') return reply.status(400).send({ error: 'Informe se o cliente fica habilitado' })
+    const customer = await prisma.customer.findFirst({ where: { id: Number(request.params.id) || 0, userId, active: true }, select: { id: true, name: true } })
+    if (!customer) return reply.status(404).send({ error: 'Cliente não encontrado' })
+    if (!(await requireAccessPassword(request, reply))) return reply
+    const allowed = request.body.allowed
+    const row = await prisma.customer.update({
+      where: { id: customer.id },
+      data: { termAllowed: allowed },
+      select: { id: true, name: true, phone: true, email: true, password: true, document: true, termAllowed: true },
+    })
+    await pdvLog(request, {
+      category: 'CADASTRO', action: allowed ? 'A_PRAZO_HABILITADO' : 'A_PRAZO_DESABILITADO',
+      description: `${customer.name} ${allowed ? 'habilitado para' : 'tirado da'} venda a prazo`,
+    })
+    return { customer: present(row) }
   }
 
   // POST /pdv/customers { name, phone, document?, password? }
@@ -111,7 +167,9 @@ export class PdvCustomerController {
       },
     })
     const welcome = await sendWelcome(request, userId, customer, plain)
+    const termAll = await termForAll(userId)
     await pdvLog(request, { category: 'CADASTRO', action: 'CLIENTE_NOVO', description: `Cliente cadastrado: ${customer.name} · ${welcome.sent ? 'boas-vindas enviadas no WhatsApp' : `boas-vindas não enviadas (${welcome.reason})`}` })
-    return reply.status(201).send({ customer: present(customer), welcome })
+    // canTerm: se pode vender a prazo para ele já (cliente novo não é habilitado sozinho quando é "só alguns")
+    return reply.status(201).send({ customer: { ...present(customer), canTerm: termAll }, welcome })
   }
 }

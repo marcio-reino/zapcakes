@@ -2,8 +2,11 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import toast from 'react-hot-toast'
 import {
   FiX, FiShield, FiSmartphone, FiFileText, FiUpload, FiEye, FiEyeOff, FiCheckCircle, FiAlertTriangle, FiLock, FiTrash2, FiDownload, FiPrinter,
+  FiUsers, FiSearch,
 } from 'react-icons/fi'
 import api from '../../services/api.js'
+import { usePasswordConfirm } from './PdvPasswordConfirm.jsx'
+import { phoneMask, cpfMask } from './PdvTermPayment.jsx'
 import {
   readPrinterPrefs, savePrinterPrefs, readReceiptSettings, saveReceiptSettings, receiptLines, printSale, sampleSale, isAndroid, isWindows,
   qrBlockCanvas, PRINT_QUALITY, loadReceiptFont,
@@ -16,6 +19,7 @@ const SECTIONS = [
   { id: 'certificate', label: 'Certificado digital', icon: FiShield, soon: 'desativado' },
   { id: 'app', label: 'Aplicativo', icon: FiSmartphone },
   { id: 'printer', label: 'Impressora e cupom', icon: FiPrinter },
+  { id: 'customers', label: 'Clientes', icon: FiUsers },
   { id: 'nfce', label: 'Cupom fiscal (NFC-e)', icon: FiFileText, soon: 'em breve' },
 ]
 const FIRST_SECTION = SECTIONS.find((s) => !s.soon).id
@@ -74,6 +78,7 @@ export function SettingsModal({ onClose, app, dark, onToggleTheme, onInstall, vk
           <div className="flex-1 min-h-0 overflow-y-auto px-5 md:px-8 pb-8">
             {section === 'certificate' && <CertificateSection />}
             {section === 'printer' && <PrinterSection />}
+            {section === 'customers' && <CustomersSection />}
             {section === 'app' && <AppSection app={app} dark={dark} onToggleTheme={onToggleTheme} onInstall={onInstall} vkEnabled={vkEnabled} onToggleVk={onToggleVk} scale={scale} scales={scales} onScale={onScale} kbPref={kbPref} onKbPref={onKbPref} />}
           </div>
         </main>
@@ -597,6 +602,129 @@ function PrinterSection() {
           </div>
         )}
       </div>
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Clientes: venda a prazo para todos ou só para os clientes habilitados
+// (mudar pede a senha de acesso, como editar caixas e operadores)
+// ---------------------------------------------------------------------------
+function CustomersSection() {
+  const [data, setData] = useState(null) // { allCustomers, customers: [habilitados] }
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState(null)
+  const [passwordEl, askPassword] = usePasswordConfirm()
+
+  const load = () => api.get('/pdv/term-settings')
+    .then(({ data: d }) => setData(d))
+    .catch(() => { setData((d) => d || { allCustomers: true, customers: [] }); toast.error('Não foi possível carregar os clientes') })
+  useEffect(() => { load() }, [])
+
+  // Busca de clientes para habilitar
+  useEffect(() => {
+    const q = query.trim()
+    if (q.length < 2) { setResults(null); return undefined }
+    const t = setTimeout(() => {
+      api.get('/pdv/customers/search', { params: { q } })
+        .then(({ data: d }) => setResults(d.customers || []))
+        .catch(() => setResults([]))
+    }, 300)
+    return () => clearTimeout(t)
+  }, [query])
+
+  async function setAll(v) {
+    const ok = await askPassword({
+      title: v ? 'Vender a prazo para todos' : 'Vender a prazo só para alguns clientes',
+      description: v ? 'Qualquer cliente cadastrado poderá comprar a prazo.' : 'Só os clientes habilitados aqui poderão comprar a prazo.',
+      action: (password) => api.put('/pdv/term-settings', { allCustomers: v, password }),
+    })
+    if (ok) { toast.success('Venda a prazo atualizada'); load() }
+  }
+
+  async function setAllowed(c, allowed) {
+    const ok = await askPassword({
+      title: allowed ? `Habilitar ${c.name}` : `Tirar ${c.name}`,
+      description: allowed ? 'O cliente poderá comprar a prazo no PDV.' : 'O cliente não poderá mais comprar a prazo. As contas que ele já tem continuam em Contas a receber.',
+      danger: !allowed,
+      action: (password) => api.put(`/pdv/customers/${c.id}/term`, { allowed, password }),
+    })
+    if (ok) {
+      toast.success(allowed ? `${c.name} habilitado para venda a prazo` : `${c.name} tirado da venda a prazo`)
+      setResults((r) => (Array.isArray(r) ? r.map((x) => (x.id === c.id ? { ...x, termAllowed: allowed } : x)) : r))
+      load()
+    }
+  }
+
+  const contactOf = (c) => [c.phone && phoneMask(c.phone), c.document && `CPF ${cpfMask(c.document)}`].filter(Boolean).join(' · ') || 'Sem celular e CPF'
+  const input = 'w-full pl-10 pr-4 py-3 md:py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-base md:text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-green-600'
+
+  if (!data) return <p className="text-gray-500">Carregando…</p>
+
+  return (
+    <section className="space-y-6">
+      {passwordEl}
+      <div className="space-y-3">
+        <h3 className="text-sm font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">Venda a prazo · todos os aparelhos</h3>
+        <div className="rounded-xl border-2 border-gray-200 dark:border-gray-700 p-4 md:p-5 flex items-center justify-between gap-4">
+          <div>
+            <p className="font-semibold text-gray-900 dark:text-white">Vender a prazo para todos os clientes</p>
+            <p className="text-sm md:text-xs text-gray-500 dark:text-gray-400">
+              {data.allCustomers ? 'Qualquer cliente cadastrado pode comprar a prazo. Desligue para escolher só alguns.' : 'Desligado: só os clientes habilitados abaixo podem comprar a prazo.'}
+            </p>
+          </div>
+          <Switch checked={!!data.allCustomers} onChange={setAll} label="Vender a prazo para todos os clientes" />
+        </div>
+      </div>
+
+      {!data.allCustomers && (
+        <div className="space-y-4">
+          <div>
+            <h3 className="text-sm font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">Habilitar alguns clientes</h3>
+            <div className="mt-2 relative">
+              <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} className={input} placeholder="Buscar cliente por nome, CPF ou celular" aria-label="Buscar cliente para habilitar" />
+            </div>
+            {Array.isArray(results) && (
+              <div className="mt-2 rounded-xl border border-gray-200 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-700 max-h-64 overflow-y-auto">
+                {results.length === 0 && <p className="p-3 text-sm text-gray-500">Nenhum cliente encontrado.</p>}
+                {results.map((c) => (
+                  <div key={c.id} className="flex items-center gap-3 px-3 py-2.5">
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-medium text-gray-900 dark:text-white truncate">{c.name}</span>
+                      <span className="block text-xs text-gray-500 dark:text-gray-400 tabular-nums">{contactOf(c)}</span>
+                    </span>
+                    {c.termAllowed
+                      ? <span className="text-xs font-semibold text-green-700 dark:text-green-400">Habilitado</span>
+                      : <button type="button" onClick={() => setAllowed(c, true)} className="px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-semibold">Habilitar</button>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <p className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-2">Clientes habilitados ({data.customers.length})</p>
+            {data.customers.length === 0 ? (
+              <p className="text-sm text-gray-500 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 p-4">Nenhum cliente habilitado ainda. Busque acima e toque em Habilitar.</p>
+            ) : (
+              <div className="rounded-xl border border-gray-200 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-700">
+                {data.customers.map((c) => (
+                  <div key={c.id} className="flex items-center gap-3 px-3 py-2.5">
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-medium text-gray-900 dark:text-white truncate">{c.name}</span>
+                      <span className="block text-xs text-gray-500 dark:text-gray-400 tabular-nums">{contactOf(c)}</span>
+                    </span>
+                    <button type="button" onClick={() => setAllowed(c, false)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-300 text-red-600 dark:border-red-800 dark:text-red-400 text-sm font-semibold hover:bg-red-50 dark:hover:bg-red-900/30">
+                      <FiTrash2 size={14} /> Tirar
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   )
 }
