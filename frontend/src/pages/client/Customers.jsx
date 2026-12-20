@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import api from '../../services/api.js'
 import toast from 'react-hot-toast'
-import { FiPlus, FiTrash2, FiSearch, FiToggleLeft, FiToggleRight, FiRefreshCw, FiFileText } from 'react-icons/fi'
+import { FiPlus, FiTrash2, FiSearch, FiToggleLeft, FiToggleRight, FiRefreshCw, FiUser } from 'react-icons/fi'
 import Modal from '../../components/Modal.jsx'
 import ConfirmModal from '../../components/ConfirmModal.jsx'
 import { CustomerDetailsModal, CustomerTermSalesModal, CustomerReportsModal, ReportsIcon } from './CustomerTermSales.jsx'
@@ -214,7 +214,7 @@ export default function Customers() {
               </div>
               <div className="flex gap-1">
                 <button onClick={() => setViewing(customer)} title="Dados do cliente" aria-label={`Dados de ${customer.name}`} className="p-2 bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600 rounded-lg transition-colors">
-                  <FiFileText size={16} />
+                  <FiUser size={16} />
                 </button>
                 <button onClick={() => toggleActive(customer)} className="p-2 bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600 rounded-lg transition-colors">
                   {customer.active ? <FiToggleRight size={16} /> : <FiToggleLeft size={16} />}
@@ -268,7 +268,7 @@ export default function Customers() {
                 <td className="px-6 py-4">
                   <div className="flex justify-end gap-1">
                     <button onClick={() => setViewing(customer)} title="Dados do cliente" aria-label={`Dados de ${customer.name}`} className="p-2 bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600 rounded-lg transition-colors">
-                      <FiFileText size={16} />
+                      <FiUser size={16} />
                     </button>
                     <button onClick={() => toggleActive(customer)} className="p-2 bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600 rounded-lg transition-colors">
                       {customer.active ? <FiToggleRight size={16} /> : <FiToggleLeft size={16} />}

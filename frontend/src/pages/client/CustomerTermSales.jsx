@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import toast from 'react-hot-toast'
 import { jsPDF } from 'jspdf'
-import { FiEdit2, FiPrinter, FiDownload, FiBarChart2, FiChevronRight } from 'react-icons/fi'
+import { FiEdit2, FiPrinter, FiDownload, FiFileText, FiChevronRight } from 'react-icons/fi'
 import { LuHandCoins } from 'react-icons/lu'
 import api from '../../services/api.js'
 import Modal from '../../components/Modal.jsx'
@@ -406,4 +406,4 @@ function PdfPreviewModal({ url, title, fileName, onClose }) {
   )
 }
 
-export const ReportsIcon = FiBarChart2
+export const ReportsIcon = FiFileText
