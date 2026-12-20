@@ -64,7 +64,7 @@ export function OtherMethodsModal({ current, termDisabled, onPick, onClose }) {
 export function TermPaymentModal({ due, remaining, initialCustomer = null, onConfirm, onClose }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(null) // null | 'loading' | []
-  const [listing, setListing] = useState(false) // mostrando a lista dos clientes habilitados (botão ao lado da busca)
+  const [listing, setListing] = useState(false) // janela com a lista dos clientes habilitados (botão ao lado da busca)
   const [customer, setCustomer] = useState(initialCustomer)
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState({ name: '', phone: '', document: '' })
@@ -78,7 +78,6 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
   // Busca enquanto digita (espera uma pausa de 300 ms)
   useEffect(() => {
     const q = query.trim()
-    if (listing) return undefined
     if (q.length < 2) { setResults(null); return undefined }
     const my = ++seq.current
     setResults('loading')
@@ -94,22 +93,7 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
       }
     }, 300)
     return () => clearTimeout(t)
-  }, [query, listing])
-
-  // Clientes habilitados individualmente para venda a prazo: lista rápida para escolher
-  async function showAllowed() {
-    if (listing) { setListing(false); setResults(null); return }
-    setListing(true)
-    setQuery('')
-    setResults('loading')
-    try {
-      const { data } = await api.get('/pdv/term-settings')
-      setResults(data.customers.map((c) => ({ ...c, canTerm: true })))
-    } catch (err) {
-      setResults([])
-      toast.error(err.response?.data?.error || (err.response ? 'Não foi possível carregar os clientes' : 'Sem internet: a venda a prazo precisa de conexão'))
-    }
-  }
+  }, [query])
 
   function startCreate() {
     const q = query.trim()
@@ -161,9 +145,10 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
   const label = 'block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1'
 
   return (
+    <>
     <PdvModal
       title="Venda a prazo"
-      onClose={onClose}
+      onClose={() => { if (!listing) onClose() }}
       size="md:max-w-xl"
       footer={
         <div className="flex justify-end gap-3">
@@ -229,19 +214,18 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
                   id="pdv-term-search"
                   ref={searchRef}
                   value={query}
-                  onChange={(e) => { setListing(false); setQuery(e.target.value) }}
+                  onChange={(e) => setQuery(e.target.value)}
                   autoComplete="off"
                   placeholder="Nome, CPF ou celular"
                   className={`${input} pl-11 border-2 border-green-600`}
                 />
               </div>
-              <button type="button" onClick={showAllowed} aria-pressed={listing}
+              <button type="button" onClick={() => setListing(true)}
                 title="Clientes habilitados para venda a prazo" aria-label="Clientes habilitados para venda a prazo"
-                className={`shrink-0 px-4 rounded-xl border-2 ${listing ? 'border-green-600 bg-green-600 text-white' : 'border-green-600 text-green-700 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/30'}`}>
+                className="shrink-0 px-4 rounded-xl border-2 border-green-600 text-green-700 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/30">
                 <FiUsers size={20} />
               </button>
             </div>
-            {listing && <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Clientes habilitados para venda a prazo</p>}
             <div className="mt-2 max-h-64 overflow-y-auto space-y-1.5">
               {results === 'loading' && <p className="text-sm text-gray-500 px-1 py-2">Procurando…</p>}
               {Array.isArray(results) && results.map((c) => (
@@ -258,7 +242,7 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
                 </button>
               ))}
               {Array.isArray(results) && results.length === 0 && (
-                <p className="text-sm text-gray-500 px-1 py-2">{listing ? 'Nenhum cliente habilitado individualmente. Habilite em Configurações → Clientes.' : 'Nenhum cliente encontrado.'}</p>
+                <p className="text-sm text-gray-500 px-1 py-2">Nenhum cliente encontrado.</p>
               )}
             </div>
           </div>
@@ -283,6 +267,59 @@ export function TermPaymentModal({ due, remaining, initialCustomer = null, onCon
             )}
           </div>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Vai para Contas a receber. Quando o cliente pagar, quite a conta no caixa do dia.</p>
+        </div>
+      </div>
+    </PdvModal>
+    {listing && <AllowedCustomersModal onPick={(c) => { setCustomer(c); setListing(false) }} onClose={() => setListing(false)} />}
+    </>
+  )
+}
+
+// Clientes habilitados individualmente para venda a prazo (Configurações → Clientes): escolha rápida
+function AllowedCustomersModal({ onPick, onClose }) {
+  const [list, setList] = useState(null)
+  const [filter, setFilter] = useState('')
+
+  useEffect(() => {
+    api.get('/pdv/term-settings')
+      .then(({ data }) => setList(data.customers.map((c) => ({ ...c, canTerm: true }))))
+      .catch((err) => {
+        setList([])
+        toast.error(err.response?.data?.error || (err.response ? 'Não foi possível carregar os clientes' : 'Sem internet: a venda a prazo precisa de conexão'))
+      })
+  }, [])
+
+  const f = filter.trim().toLowerCase()
+  const fd = digitsOf(f)
+  const shown = (list || []).filter((c) => !f || c.name.toLowerCase().includes(f) || (fd.length >= 3 && (digitsOf(c.phone).includes(fd) || digitsOf(c.document).includes(fd))))
+
+  return (
+    <PdvModal title="Clientes habilitados para venda a prazo" onClose={onClose} size="md:max-w-xl">
+      <div className="space-y-3">
+        <div className="relative">
+          <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+          <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filtrar por nome, CPF ou celular" aria-label="Filtrar clientes habilitados"
+            className="w-full pl-11 pr-4 py-3 rounded-xl border-2 border-green-600 bg-white dark:bg-gray-900 text-base focus:outline-none focus:ring-2 focus:ring-green-600" />
+        </div>
+        {list === null && <p className="text-sm text-gray-500 py-4 text-center">Carregando…</p>}
+        {list && list.length === 0 && (
+          <p className="text-sm text-gray-500 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 p-4">Nenhum cliente habilitado individualmente. Habilite em Configurações → Clientes.</p>
+        )}
+        {list && list.length > 0 && shown.length === 0 && <p className="text-sm text-gray-500 py-2">Nenhum cliente encontrado.</p>}
+        <div className="space-y-1.5">
+          {shown.map((c) => (
+            <button key={c.id} type="button" onClick={() => onPick(c)}
+              className="w-full flex items-center gap-3 px-3 py-3 rounded-xl border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:bg-green-50 dark:hover:bg-green-900/20 text-left">
+              <FiUser className="shrink-0 text-gray-400" />
+              <span className="flex-1 min-w-0">
+                <span className="block font-medium text-gray-900 dark:text-white truncate">{c.name}</span>
+                <span className="block text-xs text-gray-500 dark:text-gray-400 tabular-nums">
+                  {[c.phone && phoneMask(c.phone), c.document && `CPF ${cpfMask(c.document)}`].filter(Boolean).join(' · ') || 'Sem celular e CPF'}
+                </span>
+              </span>
+              <span className="shrink-0 text-sm font-semibold text-green-700 dark:text-green-400">Escolher</span>
+            </button>
+          ))}
         </div>
       </div>
     </PdvModal>
