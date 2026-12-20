@@ -6,6 +6,7 @@ import DatePicker from '../../components/DatePicker.jsx'
 import { PdvModal, METHOD_ICONS } from './PdvModals.jsx'
 import { PAYMENT_METHODS, brl, round2, methodLabel } from './pdvUtils.js'
 import { phoneMask, cpfMask } from './PdvTermPayment.jsx'
+import { usePasswordConfirm } from './PdvPasswordConfirm.jsx'
 
 // Contas a receber (vendas a prazo), no mesmo formato do painel de Contas a pagar.
 // Busca por cliente (nome, CPF, celular ou nº da venda) e por dia; quita uma conta, todas de um cliente
@@ -22,6 +23,8 @@ export function ReceivablesPanel({ session, onClose }) {
   const [list, setList] = useState(null)
   const [selected, setSelected] = useState(() => new Set())
   const [paying, setPaying] = useState(null) // contas a quitar (janela de recebimento)
+  const [cancelling, setCancelling] = useState(null) // { row, reason }: cancelar a cobrança (só com a senha de acesso)
+  const [passwordEl, askPassword] = usePasswordConfirm()
 
   const load = useCallback(async () => {
     try {
@@ -41,10 +44,26 @@ export function ReceivablesPanel({ session, onClose }) {
   }, [load, query])
 
   useEffect(() => {
-    function onKey(e) { if (e.key === 'Escape' && !paying) onClose() }
+    function onKey(e) { if (e.key === 'Escape' && !paying && !cancelling) onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, paying])
+  }, [onClose, paying, cancelling])
+
+  async function cancelCharge() {
+    const { row, reason } = cancelling
+    if (!reason.trim()) return toast.error('Informe o motivo')
+    const ok = await askPassword({
+      title: 'Cancelar cobrança a prazo',
+      description: `${row.customer.name} · venda nº ${row.saleNumber} · ${brl(row.amount)}. A venda continua; só a cobrança é cancelada. Digite a senha de acesso para confirmar.`,
+      confirmLabel: 'Cancelar cobrança',
+      danger: true,
+      action: (password) => api.post(`/pdv/receivables/${row.id}/cancel`, { reason: reason.trim(), password }),
+    })
+    if (!ok) return
+    toast.success('Cobrança a prazo cancelada')
+    setCancelling(null)
+    load()
+  }
 
   // A receber: agrupado por cliente
   const groups = useMemo(() => {
@@ -82,10 +101,10 @@ export function ReceivablesPanel({ session, onClose }) {
 
         <div className="shrink-0 px-5 pt-4 space-y-3">
           <div className="flex gap-2">
-            {[['OPEN', 'A receber'], ['PAID', 'Recebidas']].map(([k, l]) => (
+            {[['OPEN', 'A receber'], ['PAID', 'Recebidas'], ['CANCELLED', 'Canceladas']].map(([k, l]) => (
               <button key={k} onClick={() => { setTab(k); setSelected(new Set()); setList(null) }} className={`px-4 py-2 rounded-full text-sm font-medium ${tab === k ? 'bg-green-600 text-white' : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700'}`}>{l}</button>
             ))}
-            {list?.length > 0 && <span className="ml-auto self-center text-sm text-gray-600 dark:text-gray-300">{tab === 'OPEN' ? 'Em aberto' : 'Recebido'}: <b>{brl(total)}</b></span>}
+            {list?.length > 0 && tab !== 'CANCELLED' && <span className="ml-auto self-center text-sm text-gray-600 dark:text-gray-300">{tab === 'OPEN' ? 'Em aberto' : 'Recebido'}: <b>{brl(total)}</b></span>}
           </div>
           <div className="flex gap-2">
             <div className="relative flex-1 min-w-0">
@@ -108,7 +127,7 @@ export function ReceivablesPanel({ session, onClose }) {
           {list?.length === 0 && (
             <div className="text-center text-gray-500 py-16">
               <FiCheckCircle size={40} className="mx-auto text-green-600 mb-3" />
-              {query || date ? 'Nenhuma conta encontrada.' : tab === 'OPEN' ? 'Nenhuma conta a receber.' : 'Nenhuma conta recebida ainda.'}
+              {query || date ? 'Nenhuma conta encontrada.' : tab === 'OPEN' ? 'Nenhuma conta a receber.' : tab === 'PAID' ? 'Nenhuma conta recebida ainda.' : 'Nenhuma cobrança cancelada.'}
             </div>
           )}
 
@@ -133,6 +152,7 @@ export function ReceivablesPanel({ session, onClose }) {
                         {days >= 30 && <span className="ml-1 text-xs font-semibold text-red-600 dark:text-red-400">· há {days} dias</span>}
                       </span>
                       <span className="font-semibold tabular-nums">{brl(r.amount)}</span>
+                      <button onClick={() => setCancelling({ row: r, reason: '' })} className="px-2 py-1.5 rounded-lg text-sm text-gray-400 hover:text-red-600" title="Cancelar cobrança (senha de acesso)" aria-label={`Cancelar a cobrança da venda nº ${r.saleNumber}`}><FiX /></button>
                       <button disabled={!session} onClick={() => setPaying([r])} className="px-3 py-1.5 rounded-lg border-2 border-green-600 text-green-700 dark:text-green-400 text-sm font-semibold hover:bg-green-50 dark:hover:bg-green-900/30 disabled:opacity-40">Quitar</button>
                     </li>
                   )
@@ -147,6 +167,22 @@ export function ReceivablesPanel({ session, onClose }) {
               )}
             </section>
           ))}
+
+          {tab === 'CANCELLED' && list?.length > 0 && (
+            <div className="space-y-2">
+              {list.map((r) => (
+                <div key={r.id} className="rounded-xl bg-white dark:bg-gray-800 shadow-sm p-4 border-l-4 border-l-gray-300 flex items-center gap-4 opacity-80">
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold truncate">{r.customer.name}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Venda nº {r.saleNumber} de {dateTimeOf(r.createdAt)} · cancelada em {r.cancelledAt ? dateTimeOf(r.cancelledAt) : '—'}{r.cancelReason ? ` · ${r.cancelReason}` : ' · venda cancelada'}
+                    </p>
+                  </div>
+                  <span className="font-bold tabular-nums line-through">{brl(r.amount)}</span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {tab === 'PAID' && list?.length > 0 && (
             <div className="space-y-2">
@@ -175,6 +211,38 @@ export function ReceivablesPanel({ session, onClose }) {
         )}
       </aside>
 
+      {passwordEl && <div onClick={(e) => e.stopPropagation()}>{passwordEl}</div>}
+      {cancelling && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <PdvModal
+            title="Cancelar cobrança a prazo"
+            onClose={() => setCancelling(null)}
+            footer={
+              <div className="flex justify-end gap-3">
+                <button type="button" onClick={() => setCancelling(null)} className="px-5 py-3 rounded-xl border border-gray-300 dark:border-gray-600 font-medium">Voltar</button>
+                <button type="button" onClick={cancelCharge} disabled={!cancelling.reason.trim()} className="px-6 py-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-semibold">Cancelar cobrança</button>
+              </div>
+            }
+          >
+            <div className="space-y-4">
+              <div className="rounded-xl bg-gray-50 dark:bg-gray-900/40 p-4">
+                <p className="font-semibold text-gray-900 dark:text-white">{cancelling.row.customer.name}</p>
+                <p className="text-sm text-gray-500 dark:text-gray-400">Venda nº {cancelling.row.saleNumber} · {dateTimeOf(cancelling.row.createdAt)}</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums">{brl(cancelling.row.amount)}</p>
+              </div>
+              <p className="text-sm text-gray-600 dark:text-gray-300">A venda continua registrada; só a cobrança a prazo deixa de existir. É preciso a senha de acesso do dono da conta.</p>
+              <div>
+                <label htmlFor="pdv-rc-reason" className="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">Motivo</label>
+                <input id="pdv-rc-reason" autoFocus value={cancelling.reason} maxLength={255}
+                  onChange={(e) => setCancelling((c) => ({ ...c, reason: e.target.value }))}
+                  onKeyDown={(e) => { if (e.key === 'Enter') cancelCharge() }}
+                  className="w-full px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500"
+                  placeholder="Ex.: cliente pagou na entrega do pedido" />
+              </div>
+            </div>
+          </PdvModal>
+        </div>
+      )}
       {paying && (
         <div onClick={(e) => e.stopPropagation()}>
           <ReceiveModal

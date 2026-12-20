@@ -81,6 +81,7 @@ export async function pdvRoutes(app) {
   app.get('/receivables', receivables.list)
   app.get('/receivables/summary', receivables.summary)
   app.post('/receivables/pay', receivables.pay)
+  app.post('/receivables/:id/cancel', receivables.cancel) // só com a senha de acesso
 
   // Contas a pagar (parcelas das notas) e aviso de vencimento
   app.get('/payables/summary', payables.summary)

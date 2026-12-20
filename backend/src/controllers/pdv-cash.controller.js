@@ -6,6 +6,7 @@ import { pdvLog, brl, paymentsText } from '../services/pdv-log.service.js'
 import { orderSummary, orderSummaryInclude, ensurePublicIds } from '../services/order-summary.service.js'
 import { OrderController } from './order.controller.js'
 import { termForAll } from './pdv-customer.controller.js'
+import { requireAccessPassword } from '../services/access-password.service.js'
 
 const round2 = (v) => Math.round(Number(v) * 100) / 100
 const MAX_CASH = 1000000 // teto de troco inicial, sangria e suprimento
@@ -399,6 +400,8 @@ export class PdvCashController {
       if (sale.session.status !== 'OPEN') throw httpError(409, 'Só dá para cancelar vendas do caixa aberto')
       if (sale.fiscalStatus === 'AUTHORIZED') throw httpError(409, 'Venda com cupom fiscal: cancele o cupom primeiro')
       if (sale.receivable?.status === 'PAID') throw httpError(409, `A conta a prazo desta venda já foi quitada por ${sale.receivable.customer.name}: não dá para cancelar a venda`)
+      // Venda com cobrança a prazo em aberto: cancelar só com a senha de acesso do dono da conta
+      if (sale.receivable?.status === 'OPEN' && !(await requireAccessPassword(request, reply))) return reply
 
       const productIds = sale.items.map((i) => i.productId).filter(Boolean)
       const controlled = new Set((await prisma.product.findMany({ where: { id: { in: productIds }, stock: { not: null } }, select: { id: true } })).map((p) => p.id))

@@ -1,6 +1,7 @@
 import prisma from '../config/database.js'
 import { DRAWER_METHODS } from '../services/pdv-sale.service.js'
 import { pdvLog, brl, METHOD_LABELS } from '../services/pdv-log.service.js'
+import { requireAccessPassword } from '../services/access-password.service.js'
 
 // Contas a receber do PDV: a parte das vendas paga "a prazo". Lista com busca (cliente por nome, CPF ou celular)
 // e por dia, e quitação (uma ou várias de uma vez) no caixa aberto deste aparelho, em dinheiro, Pix, débito ou
@@ -28,6 +29,8 @@ function present(r) {
     paidAt: r.paidAt,
     paidMethod: r.paidMethod,
     paidOperatorName: r.paidOperatorName,
+    cancelledAt: r.cancelledAt,
+    cancelReason: r.cancelReason,
     customer: { id: r.customer.id, name: r.customer.name, phone: r.customer.phone, document: r.customer.document },
   }
 }
@@ -63,6 +66,25 @@ export class PdvReceivableController {
   async summary(request) {
     const agg = await prisma.receivable.aggregate({ where: { userId: request.user.id, status: 'OPEN' }, _sum: { amount: true }, _count: true })
     return { open: { count: agg._count, amount: round2(agg._sum.amount || 0) } }
+  }
+
+  // POST /pdv/receivables/:id/cancel { reason, password } — cancela a cobrança a prazo (a venda continua).
+  // Só com a senha de acesso do dono da conta.
+  async cancel(request, reply) {
+    const userId = request.user.id
+    const reason = String(request.body?.reason || '').trim().slice(0, 255)
+    if (!reason) return reply.status(400).send({ error: 'Informe o motivo do cancelamento' })
+    const row = await prisma.receivable.findFirst({ where: { id: Number(request.params.id) || 0, userId }, include: { customer: { select: { name: true } } } })
+    if (!row) return reply.status(404).send({ error: 'Conta não encontrada' })
+    if (row.status !== 'OPEN') return reply.status(409).send({ error: row.status === 'PAID' ? 'Esta conta já foi quitada' : 'Esta conta já foi cancelada' })
+    if (!(await requireAccessPassword(request, reply))) return reply
+    const upd = await prisma.receivable.updateMany({ where: { id: row.id, status: 'OPEN' }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason } })
+    if (!upd.count) return reply.status(409).send({ error: 'Esta conta não está mais em aberto' })
+    await pdvLog(request, {
+      category: 'FINANCEIRO', action: 'CONTA_A_RECEBER_CANCELADA', amount: Number(row.amount),
+      description: `Cobrança a prazo cancelada: ${row.customer.name} · venda nº ${row.saleNumber} · ${brl(row.amount)} · motivo: ${reason}`,
+    })
+    return { id: row.id, status: 'CANCELLED' }
   }
 
   // POST /pdv/receivables/pay { ids: [..], method, sessionId }

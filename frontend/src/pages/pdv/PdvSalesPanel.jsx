@@ -5,6 +5,7 @@ import { LuHandCoins } from 'react-icons/lu'
 import api from '../../services/api.js'
 import { ALL_PAYMENT_METHODS, brl, kg, methodLabel } from './pdvUtils.js'
 import { showCachedThenFetch, cacheTime } from './pdvCache.js'
+import { usePasswordConfirm } from './PdvPasswordConfirm.jsx'
 
 const timeOf = (d) => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 const methodName = (id) => ALL_PAYMENT_METHODS.find((m) => m.id === id)?.short || id
@@ -18,6 +19,7 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
   const [open, setOpen] = useState(null)
   const [cancelling, setCancelling] = useState(null) // { id, reason }
   const [busy, setBusy] = useState(false)
+  const [passwordEl, askPassword] = usePasswordConfirm()
 
   const load = useCallback(async () => {
     try {
@@ -45,6 +47,23 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
   async function cancel() {
     if (!cancelling?.reason.trim()) return toast.error('Informe o motivo')
     if (!navigator.onLine || offlineAt) return toast.error('Sem internet: o cancelamento precisa de conexão. Tente quando ela voltar.')
+    // Venda com cobrança a prazo em aberto: só com a senha de acesso do dono da conta
+    const sale = (sales || []).find((x) => x.id === cancelling.id)
+    if (sale?.termCustomer?.status === 'OPEN') {
+      const ok = await askPassword({
+        title: 'Cancelar venda a prazo',
+        description: `A cobrança a prazo de ${sale.termCustomer.name} também será cancelada. Digite a senha de acesso para confirmar.`,
+        confirmLabel: 'Cancelar venda',
+        danger: true,
+        action: (password) => api.post(`/pdv/sales/${cancelling.id}/cancel`, { reason: cancelling.reason, password }),
+      })
+      if (!ok) return
+      toast.success('Venda cancelada')
+      setCancelling(null)
+      await load()
+      onChanged?.()
+      return
+    }
     setBusy(true)
     try {
       await api.post(`/pdv/sales/${cancelling.id}/cancel`, { reason: cancelling.reason })
@@ -72,6 +91,7 @@ export function SalesPanel({ sessionId, queue = [], onDiscard, onClose, onChange
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40 animate-fadeIn" onClick={onClose}>
+      {passwordEl && <div onClick={(e) => e.stopPropagation()}>{passwordEl}</div>}
       <aside onClick={(e) => e.stopPropagation()} className="w-full max-w-xl h-full flex flex-col bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 shadow-2xl" aria-label="Movimentação do caixa">
         <header className="shrink-0 flex items-center justify-between px-5 py-4 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
           <div>

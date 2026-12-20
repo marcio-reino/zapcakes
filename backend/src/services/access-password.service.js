@@ -47,7 +47,7 @@ export async function requireAccessPassword(request, reply) {
   if (result !== 'missing') {
     await pdvLog(request, {
       category: 'SEGURANCA', action: result === 'locked' ? 'SENHA_BLOQUEADA' : 'SENHA_INCORRETA',
-      description: `${result === 'locked' ? 'Confirmação bloqueada por 5 minutos (muitas senhas erradas)' : 'Senha de acesso incorreta'} ao tentar ${request.method === 'DELETE' ? 'excluir' : 'alterar'} ${request.url.includes('/operators') ? 'operador' : /term/.test(request.url) ? 'a venda a prazo' : 'caixa'}`,
+      description: `${result === 'locked' ? 'Confirmação bloqueada por 5 minutos (muitas senhas erradas)' : 'Senha de acesso incorreta'} ao tentar ${request.method === 'DELETE' ? 'excluir' : 'alterar'} ${request.url.includes('/operators') ? 'operador' : /term/.test(request.url) ? 'a venda a prazo' : /receivables|sales/.test(request.url) ? 'cobrança a prazo' : 'caixa'}`,
     })
   }
   reply.status(403).send({ error: MESSAGES[result], code: 'ACCESS_PASSWORD' })

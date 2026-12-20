@@ -1124,6 +1124,7 @@ model Receivable {
   paidMovementId   Int?              @map("paid_movement_id") // RECEBIMENTO na movimentação desse caixa
   paidOperatorName String?           @map("paid_operator_name") @db.VarChar(100)
   cancelledAt      DateTime?         @map("cancelled_at")
+  cancelReason     String?           @map("cancel_reason") @db.VarChar(255) // cobrança cancelada (só com a senha de acesso)
   createdAt        DateTime          @default(now()) @map("created_at")
   updatedAt        DateTime          @updatedAt @map("updated_at")
 
