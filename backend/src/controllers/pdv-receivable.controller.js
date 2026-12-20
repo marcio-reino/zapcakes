@@ -36,13 +36,16 @@ function present(r) {
 }
 
 export class PdvReceivableController {
-  // GET /pdv/receivables?status=OPEN|PAID|CANCELLED|ALL&q=&date=AAAA-MM-DD
+  // GET /pdv/receivables?status=OPEN|PAID|CANCELLED|ALL&q=&date=AAAA-MM-DD&customerId=
   // date: dia da venda (a receber) ou dia do recebimento (recebidas)
   async list(request) {
     const userId = request.user.id
     const status = ['OPEN', 'PAID', 'CANCELLED', 'ALL'].includes(request.query?.status) ? request.query.status : 'OPEN'
     const where = { userId }
     if (status !== 'ALL') where.status = status
+    // Vendas a prazo de um cliente (tela de Clientes do painel)
+    const customerId = Number(request.query?.customerId)
+    if (Number.isInteger(customerId) && customerId > 0) where.customerId = customerId
     const range = dayRange(request.query?.date)
     if (range) where[status === 'PAID' ? 'paidAt' : 'createdAt'] = range
     const q = String(request.query?.q || '').trim().slice(0, 100)

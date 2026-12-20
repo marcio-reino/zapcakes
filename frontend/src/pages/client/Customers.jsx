@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
 import api from '../../services/api.js'
 import toast from 'react-hot-toast'
-import { FiPlus, FiEdit2, FiTrash2, FiSearch, FiToggleLeft, FiToggleRight, FiEye, FiRefreshCw } from 'react-icons/fi'
+import { FiPlus, FiTrash2, FiSearch, FiToggleLeft, FiToggleRight, FiEye, FiRefreshCw } from 'react-icons/fi'
 import Modal from '../../components/Modal.jsx'
 import ConfirmModal from '../../components/ConfirmModal.jsx'
+import { CustomerDetailsModal, CustomerTermSalesModal, CustomerReportsModal, ReportsIcon } from './CustomerTermSales.jsx'
 
 const STATES = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO']
 
@@ -16,9 +17,12 @@ export default function Customers() {
   const [saving, setSaving] = useState(false)
   const [deleteId, setDeleteId] = useState(null)
   const [activeTab, setActiveTab] = useState('dados')
+  const [viewing, setViewing] = useState(null) // cliente aberto em "Dados do cliente"
+  const [termSales, setTermSales] = useState(null) // cliente com as vendas a prazo abertas
+  const [showReports, setShowReports] = useState(false)
   const [loadingCep, setLoadingCep] = useState(false)
   const [form, setForm] = useState({
-    name: '', phone: '', email: '', password: '', notes: '',
+    name: '', phone: '', email: '', password: '', notes: '', document: '',
     street: '', number: '', complement: '', neighborhood: '', city: '', state: '', zipCode: '', reference: '',
   })
 
@@ -37,7 +41,7 @@ export default function Customers() {
 
   function openNew() {
     setEditingId(null)
-    setForm({ name: '', phone: '', email: '', notes: '', street: '', number: '', complement: '', neighborhood: '', city: '', state: '', zipCode: '', reference: '' })
+    setForm({ name: '', phone: '', email: '', notes: '', document: '', street: '', number: '', complement: '', neighborhood: '', city: '', state: '', zipCode: '', reference: '' })
     setActiveTab('dados')
     setShowModal(true)
   }
@@ -45,7 +49,7 @@ export default function Customers() {
   function startEdit(customer) {
     setEditingId(customer.id)
     setForm({
-      name: customer.name || '', phone: customer.phone || '', email: customer.email || '', password: '', notes: customer.notes || '',
+      name: customer.name || '', phone: customer.phone || '', email: customer.email || '', password: '', notes: customer.notes || '', document: formatCpf(customer.document || ''),
       street: customer.street || '', number: customer.number || '', complement: customer.complement || '',
       neighborhood: customer.neighborhood || '', city: customer.city || '', state: customer.state || '',
       zipCode: customer.zipCode || '', reference: customer.reference || '',
@@ -138,6 +142,11 @@ export default function Customers() {
     return `${digits.slice(0, 5)}-${digits.slice(5)}`
   }
 
+  function formatCpf(value) {
+    const d = String(value || '').replace(/\D/g, '').slice(0, 11)
+    return d.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2')
+  }
+
   function formatPhone(value) {
     const digits = value.replace(/\D/g, '').slice(0, 11)
     if (digits.length <= 2) return digits.length ? `(${digits}` : ''
@@ -170,6 +179,9 @@ export default function Customers() {
           <button onClick={() => { setLoading(true); loadCustomers() }} className="flex items-center gap-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 px-4 py-2.5 rounded-lg transition-colors">
             <FiRefreshCw size={18} />
           </button>
+          <button onClick={() => setShowReports(true)} className="flex items-center gap-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 px-4 py-2.5 rounded-lg transition-colors">
+            <ReportsIcon size={18} /> <span className="hidden sm:inline">Relatórios</span>
+          </button>
           <button onClick={openNew} className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-4 py-2.5 rounded-lg transition-colors">
             <FiPlus size={18} /> Novo Cliente
           </button>
@@ -201,8 +213,8 @@ export default function Customers() {
                 </span>
               </div>
               <div className="flex gap-1">
-                <button onClick={() => startEdit(customer)} className="p-2 bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600 rounded-lg transition-colors">
-                  <FiEdit2 size={16} />
+                <button onClick={() => setViewing(customer)} title="Dados do cliente" aria-label={`Dados de ${customer.name}`} className="p-2 bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600 rounded-lg transition-colors">
+                  <FiEye size={16} />
                 </button>
                 <button onClick={() => toggleActive(customer)} className="p-2 bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600 rounded-lg transition-colors">
                   {customer.active ? <FiToggleRight size={16} /> : <FiToggleLeft size={16} />}
@@ -255,8 +267,8 @@ export default function Customers() {
                 </td>
                 <td className="px-6 py-4">
                   <div className="flex justify-end gap-1">
-                    <button onClick={() => startEdit(customer)} className="p-2 bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600 rounded-lg transition-colors">
-                      <FiEdit2 size={16} />
+                    <button onClick={() => setViewing(customer)} title="Dados do cliente" aria-label={`Dados de ${customer.name}`} className="p-2 bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600 rounded-lg transition-colors">
+                      <FiEye size={16} />
                     </button>
                     <button onClick={() => toggleActive(customer)} className="p-2 bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600 rounded-lg transition-colors">
                       {customer.active ? <FiToggleRight size={16} /> : <FiToggleLeft size={16} />}
@@ -317,9 +329,15 @@ export default function Customers() {
                   <input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={inputClass} placeholder={editingId ? 'Deixe vazio para manter' : 'Mínimo 6 caracteres'} minLength={editingId ? 0 : 6} {...(!editingId && { required: true })} />
                 </div>
               </div>
-              <div>
-                <label className={labelClass}>Email</label>
-                <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inputClass} placeholder="email@exemplo.com" />
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className={labelClass}>Email</label>
+                  <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inputClass} placeholder="email@exemplo.com" />
+                </div>
+                <div>
+                  <label className={labelClass}>CPF</label>
+                  <input type="text" inputMode="numeric" value={form.document} onChange={(e) => setForm({ ...form, document: formatCpf(e.target.value) })} className={inputClass} placeholder="000.000.000-00" maxLength={14} />
+                </div>
               </div>
               <div>
                 <label className={labelClass}>Observações</label>
@@ -379,6 +397,17 @@ export default function Customers() {
           )}
         </form>
       </Modal>
+
+      {viewing && (
+        <CustomerDetailsModal
+          customer={viewing}
+          onClose={() => setViewing(null)}
+          onEdit={() => { const c = viewing; setViewing(null); startEdit(c) }}
+          onTermSales={() => { setTermSales(viewing); setViewing(null) }}
+        />
+      )}
+      {termSales && <CustomerTermSalesModal customer={termSales} onClose={() => setTermSales(null)} />}
+      {showReports && <CustomerReportsModal onClose={() => setShowReports(false)} />}
 
       <ConfirmModal
         isOpen={!!deleteId}
